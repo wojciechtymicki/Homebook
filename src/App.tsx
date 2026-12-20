@@ -1,8 +1,6 @@
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router-dom'
 import { AppProvider, useApp } from './lib/session'
 import { isConfigured } from './lib/supabase'
-import Login from './pages/Login'
-import Setup from './pages/Setup'
 import RecipeList from './pages/RecipeList'
 import RecipeView from './pages/RecipeView'
 import RecipeEdit from './pages/RecipeEdit'
@@ -30,7 +28,7 @@ function TabBar() {
 }
 
 function Shell() {
-  const { session, household, loading } = useApp()
+  const { household, loading, startError, retry } = useApp()
   if (!isConfigured) {
     return (
       <main className="page center">
@@ -41,9 +39,16 @@ function Shell() {
       </main>
     )
   }
-  if (loading) return <main className="page center"><div className="spinner" aria-label="Loading" /></main>
-  if (!session) return <Login />
-  if (!household) return <Setup />
+  if (startError) {
+    return (
+      <main className="page center">
+        <h1>Something's not right</h1>
+        <p className="notice error">{startError}</p>
+        <button className="btn primary" onClick={retry}>Retry</button>
+      </main>
+    )
+  }
+  if (loading || !household) return <main className="page center"><div className="spinner" aria-label="Loading" /></main>
   return (
     <>
       <Routes>

@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from './supabase'
-import { getMyHousehold, listGroups, listRecipes } from './api'
+import { createHousehold, getMyHousehold, listGroups, listRecipes } from './api'
+import { ensureHousehold, ensureSession } from './bootstrap'
 import type { Household, Recipe, RecipeGroup } from './types'
 
 interface AppState {
@@ -11,6 +12,9 @@ interface AppState {
   groups: RecipeGroup[]
   loading: boolean
   refresh: () => Promise<void>
+  /** Prototype: why the app couldn't start (e.g. anonymous sign-ins switched off). */
+  startError: string | null
+  retry: () => void
 }
 
 const Ctx = createContext<AppState | null>(null)
@@ -22,14 +26,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [recipes, setRecipes] = useState<Recipe[]>([])
   const [groups, setGroups] = useState<RecipeGroup[]>([])
   const [loading, setLoading] = useState(true)
+  const [startError, setStartError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
 
+  // Prototype: no sign-in screen. Reuse this device's session or start an anonymous one.
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session)
-      setAuthReady(true)
-    })
+    let cancelled = false
+    ensureSession(supabase.auth)
+      .then((s) => !cancelled && setSession(s))
+      .catch((e: Error) => !cancelled && setStartError(e.message))
+      .finally(() => !cancelled && setAuthReady(true))
     const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s))
-    return () => data.subscription.unsubscribe()
+    return () => {
+      cancelled = true
+      data.subscription.unsubscribe()
+    }
+  }, [attempt])
+
+  const retry = useCallback(() => {
+    setStartError(null)
+    setAuthReady(false)
+    setAttempt((n) => n + 1)
   }, [])
 
   const refresh = useCallback(async () => {
@@ -39,20 +56,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setGroups([])
       return
     }
-    const h = await getMyHousehold()
+    const h = await ensureHousehold(getMyHousehold, createHousehold)
     setHousehold(h)
-    if (h) {
-      const [r, g] = await Promise.all([listRecipes(h.id), listGroups(h.id)])
-      setRecipes(r)
-      setGroups(g)
-    }
+    const [r, g] = await Promise.all([listRecipes(h.id), listGroups(h.id)])
+    setRecipes(r)
+    setGroups(g)
   }, [session])
 
   useEffect(() => {
     if (!authReady) return
     setLoading(true)
     refresh()
-      .catch((e) => console.error(e))
+      .catch((e: Error) => {
+        console.error(e)
+        setStartError(e.message)
+      })
       .finally(() => setLoading(false))
   }, [authReady, refresh])
 
@@ -80,7 +98,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [household, refresh])
 
   return (
-    <Ctx.Provider value={{ session, household, recipes, groups, loading: !authReady || loading, refresh }}>
+    <Ctx.Provider value={{ session, household, recipes, groups, loading: !authReady || loading, refresh, startError, retry }}>
       {children}
     </Ctx.Provider>
   )

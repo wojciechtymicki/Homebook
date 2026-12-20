@@ -1,0 +1,56 @@
+import type { Session } from '@supabase/supabase-js'
+import { describe, expect, it, vi } from 'vitest'
+import { ensureHousehold, ensureSession } from './bootstrap'
+import type { Household } from './types'
+
+const session = { access_token: 't', user: { id: 'u1' } } as unknown as Session
+const kitchen: Household = { id: 'h1', name: 'My kitchen', invite_code: 'ABC' }
+
+function fakeAuth(stored: Session | null, anon: { data: { session: Session | null }; error: { message: string } | null }) {
+  return {
+    getSession: vi.fn(async () => ({ data: { session: stored }, error: null })),
+    signInAnonymously: vi.fn(async () => anon),
+  }
+}
+
+describe('ensureSession', () => {
+  it('uses the stored session without creating an account', async () => {
+    const auth = fakeAuth(session, { data: { session: null }, error: null })
+    await expect(ensureSession(auth as never)).resolves.toBe(session)
+    expect(auth.signInAnonymously).not.toHaveBeenCalled()
+  })
+
+  it('creates an anonymous account when there is no session', async () => {
+    const auth = fakeAuth(null, { data: { session }, error: null })
+    await expect(ensureSession(auth as never)).resolves.toBe(session)
+    expect(auth.signInAnonymously).toHaveBeenCalledTimes(1)
+  })
+
+  it('explains when anonymous sign-ins are switched off', async () => {
+    const auth = fakeAuth(null, { data: { session: null }, error: { message: 'Anonymous sign-ins are disabled' } })
+    await expect(ensureSession(auth as never)).rejects.toThrow(
+      "Can't start the app: anonymous sign-ins are off in Supabase.",
+    )
+  })
+
+  it('passes other errors through', async () => {
+    const auth = fakeAuth(null, { data: { session: null }, error: { message: 'Failed to fetch' } })
+    await expect(ensureSession(auth as never)).rejects.toThrow('Failed to fetch')
+  })
+})
+
+describe('ensureHousehold', () => {
+  it('creates "My kitchen" once when there is none', async () => {
+    const getMine = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(kitchen)
+    const create = vi.fn(async () => 'h1')
+    await expect(ensureHousehold(getMine, create)).resolves.toEqual(kitchen)
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(create).toHaveBeenCalledWith('My kitchen', 'Me')
+  })
+
+  it('keeps an existing kitchen', async () => {
+    const create = vi.fn()
+    await expect(ensureHousehold(async () => kitchen, create)).resolves.toEqual(kitchen)
+    expect(create).not.toHaveBeenCalled()
+  })
+})
