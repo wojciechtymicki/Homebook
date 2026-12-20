@@ -30,6 +30,8 @@ Optional: in Supabase Authentication > Providers > Email, turn off "Confirm emai
 
 Import the repo in [Vercel](https://vercel.com) and deploy (no settings needed: framework Vite is detected). Add the Vercel URL under Supabase Authentication > URL Configuration.
 
+See `NOTES.md` for the current state, database fixes and remaining work.
+
 ## Stack
 
 React + Vite + TypeScript, `vite-plugin-pwa`, Supabase (Postgres with row-level security, auth, storage, realtime).
