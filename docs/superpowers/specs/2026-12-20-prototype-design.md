@@ -42,7 +42,7 @@ A realistic test must include two things working for real, not as samples:
 - Frontend: React + Vite PWA, existing patterns in `src/lib/api.ts`, `src/lib/session.tsx`, `src/pages/*`.
 - Server: one Supabase Edge Function (Deno), `import-recipe`, deployed to project `zifzywmhaopustrmwudw`. The live app doesn't call it, so deploying it does not change the live app.
 - AI: Google AI Studio free key, stored only as a Supabase function secret. Free-tier daily limits apply; on the free tier Google may use the inputs to improve its products (owner informed).
-- Ingredients are already stored as `{ qty, unit, name, note }`; `formatIngredient(ing, factor)` already scales. `recipes.translations` (jsonb) already exists for the other language. No migration is expected.
+- Ingredients are already stored as `{ qty, unit, name, note }`; `formatIngredient(ing, factor)` already scales. `recipes.translations` (jsonb) already exists for the other language. One additive migration (`0003`): the `cuisine` field and the trigger fix. Never use `supabase db push` (migrations 0001 and 0002 were applied by hand and aren't in the CLI's history); the owner runs `0003` in the SQL editor.
 - Each deploy, secret change, push and SQL run needs the owner's explicit OK.
 
 ## Approaches considered (for photo scanning)
@@ -69,7 +69,14 @@ The owner picked 1.
 - **Automatic (owner's decision):** every save from the prototype (new recipe, edit, import after review) clears the stored translation and then asks the function to translate. The save itself never waits on or fails because of translation: the recipe is saved first, translation runs after.
 - Drafts are never translated before review; only saved recipes are.
 - In the recipe view, a "PL / EN" toggle shows the other language. While a translation is running it says "Translating…"; if it failed or hit the free daily limit, it says so with a "Try again" button.
-- Known quirks accepted during solo testing (builder's call, owner to check): writing a translation bumps `updated_at`, so that recipe moves to the top of the list on both phones; and an edit made from the live app doesn't clear translations, so the prototype could show a stale one. Fix before merging to `main` with a small migration (the owner approves and runs it): the `updated_at` trigger ignores changes to `translations` only, and clears translations when the recipe's content changes.
+- The two translation quirks (a recipe jumping to the top of the list when its translation is written; an edit from the live app keeping a stale translation) are fixed now, in the same database change as the cuisine field (owner's decision): the `updated_at` trigger ignores changes to `translations` and `cuisine` only, and clears translations when the recipe's content changes.
+
+### Cuisine (owner's decisions)
+
+- Every recipe can have one cuisine from a fixed list: Polish, Italian, French, Greek & Mediterranean, Spanish, Middle Eastern, Indian, Chinese, Japanese, Thai & Vietnamese, Mexican, American, Other; or none.
+- Stored in a new optional `recipes.cuisine` field (one additive migration that the owner approves and runs in the SQL editor, together with the trigger fix above). The live app ignores the field.
+- How it's set: the page's own schema.org `recipeCuisine` when present (no AI cost); otherwise the AI picks it while reading a photo or a page without embedded data; for an embedded-data recipe without a cuisine tag, the AI picks it in the same background call that translates the recipe after saving. The editor has a cuisine dropdown, including "None".
+- Shown as a small tag on the recipe page and as a filter in the roulette next to the group filter; not in the main recipe list.
 
 ### Servings and shopping list (app only)
 
@@ -79,17 +86,21 @@ The owner picked 1.
 ### Dinner tab (app only)
 
 - A fifth tab, "Dinner", with two parts.
-- **Roulette:** pick a group or "All", tap Spin, a wheel of recipe names spins and lands on one, with "Open recipe" and "Spin again". With one or no recipes in the filter it says so instead of spinning.
-- **What's for dinner?** Three quick questions, one per screen, each skippable:
-  1. How much time do you have? (15 / 30 / 60 / no limit, compared with prep + cook minutes; recipes with no times count as unknown and rank lower, not out.)
-  2. What are you in the mood for? (the household's groups, as chips, e.g. Lunch, Keto, Favorites; the owner can add mood groups such as "Comfort" or "Light". Mood reuses groups: owner's decision.)
-  3. Anything you want to use up? (free text, matched against ingredient names, ignoring Polish diacritics, as search already does.)
-  The result is the top 3 matches with a one-line reason each ("30 min, uses chicken"). No AI.
+- **Roulette:** pick a group and/or a cuisine (each with "All"), tap Spin, a wheel of recipe names spins and lands on one, with "Open recipe" and "Spin again". With one or no recipes in the filter it says so instead of spinning.
+- **What's for dinner?** Six questions, one per screen, each skippable (owner's decisions):
+  1. How much time do you have? 15 min / 30 min / 1 hour / No rush. Strict: recipes known to take longer (prep + cook) are hidden; recipes with no time saved stay, ranked lower and marked "time unknown".
+  2. Which cuisine? Only cuisines at least one recipe has, plus "Any"; one pick.
+  3. What kind of meal? The household's groups (Favorites, Lunch, Dinner, Keto, plus custom ones); one pick.
+  4. How much effort? Quick and easy (≤ 8 ingredients and ≤ 5 steps) / Normal / I feel like cooking (> 12 ingredients or > 8 steps). Ranking only, never hides.
+  5. Anything you want to use up? Free text; recipes using those ingredients rank first.
+  6. Anything to avoid? Free text; strict: recipes containing any of those words are hidden.
+  Matching ignores Polish diacritics, as search already does. The result is up to 3 suggestions with a one-line reason each ("30 min, Italian, uses chicken"). If nothing fits, the app names the answer that ruled out the most recipes and offers to drop it ("Nothing in Keto under 15 min. Try without the time limit?"). No AI.
 
 ### Import screen
 
 - Only two ways to add a recipe (owner's decision): **Paste a link** and **Take a picture**. "Start blank" is removed. Every import opens the editor as a draft to check before saving, and saved recipes can still be edited.
-- "Take a picture" opens the iPhone menu (Take Photo or Photo Library), so screenshots and photos already taken also work; up to 4 photos of one recipe. The photo is read by AI into the recipe (builder's call on keeping the library option).
+- "Take a picture" opens the iPhone menu (Take Photo or Photo Library), so screenshots and photos already taken also work; up to 4 photos of one recipe (owner confirmed). The photo is read by AI into the recipe. Photo imports are saved without a picture; one can be added in the editor (owner's decision).
+- Every saved recipe can still be edited and deleted (owner confirmed).
 - Error messages say what to do next (try a photo, try again tomorrow when the free limit is hit).
 
 ### No sign-in (prototype only)
@@ -103,7 +114,10 @@ The owner picked 1.
 ### Testing
 
 - Deploy `import-recipe` and set the secrets (with the owner's OK; the key is typed by the owner in his own terminal).
-- Push the `prototype` branch (with OK) to get the Vercel preview link; test on the iPhone with real Polish and English links, cookbook pages and handwritten cards, on both Gemma and Gemini Flash.
+- Push the `prototype` branch (with OK) to get the Vercel preview link. Keep Vercel's sign-in protection on for preview links (owner's decision); the owner signs in to Vercel once on the iPhone.
+- The owner tests only from the Home Screen app (Safari is used just to install it), because Home Screen apps keep data separately from Safari.
+- The prototype kitchen starts empty (owner's decision).
+- Model comparison: `gemini-3.6-flash` against `gemma-4-31b-it` only, on a fixed set of 8 to 10 of the owner's recipes (printed pages, handwritten cards, screenshots, Polish and English links), scoring the number of fixes each import needed, in a scorecard in `NOTES.md`.
 - Unit tests for the pure logic: scaling and shopping-list text, the questionnaire ranking, roulette filtering, AI output validation.
 
 ## Left to the builder
@@ -118,4 +132,5 @@ The owner picked 1.
 ## Decisions log
 
 - Owner: free Google AI key (set as `GOOGLE_AI_API_KEY`); translate automatically on save; mood reuses groups; test alone first on the live database; only link and photo to add a recipe; no sign-in in the prototype.
-- Builder's calls: on-device ticks for the shopping list; servings stepper doesn't change the saved recipe; three dinner questions (time, mood/group, ingredients); accept the translation quirks above until merge; `main` merged into `prototype` so `NOTES.md` is present.
+- Owner (grilling round, 2026-12-20): prototype starts empty; test from the Home Screen app only; Vercel preview protection on; photo imports without a picture; link and photo only, edit and delete kept; up to 4 photos; six-question quiz (time, cuisine, kind of meal, effort, use up, avoid) with strict time and avoid; cuisine field from a fixed list, set by the page tag or AI, editable, shown on the recipe page and in the roulette; one combined migration; compare two models with a scorecard.
+- Builder's calls: on-device ticks for the shopping list; servings stepper doesn't change the saved recipe; `main` merged into `prototype` so `NOTES.md` is present.

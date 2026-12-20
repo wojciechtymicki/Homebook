@@ -2,232 +2,216 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A no-sign-in prototype of Home Hub with real link and photo import (Google AI free tier), servings and shopping list, automatic PL/EN translation, and a Dinner tab (roulette + three questions).
+**Goal:** A no-sign-in prototype of Home Hub with real link and photo import (Google AI free tier), cuisine tags, servings and shopping list, automatic PL/EN translation, and a Dinner tab (roulette + six-question quiz).
 
-**Architecture:** The React PWA signs in anonymously and auto-creates a kitchen, so all existing RLS and household scoping keep working. All AI work runs in the `import-recipe` Supabase Edge Function behind a small provider interface (`google` now, `anthropic` kept), chosen by secrets. Everything that doesn't need AI (scaling, shopping list, roulette, questions) is pure app-side logic with unit tests.
+**Architecture:** The React PWA signs in anonymously and auto-creates a kitchen, so the existing RLS and household scoping keep working. All AI work runs in the `import-recipe` Supabase Edge Function behind a small provider interface (`google` now, `anthropic` kept), chosen by secrets. One additive migration adds `recipes.cuisine` and fixes the `updated_at`/translation trigger. Everything without AI (scaling, shopping list, roulette, quiz) is pure app-side logic with unit tests.
 
-**Tech Stack:** React 19, Vite 8, TypeScript 7, react-router 7, Supabase JS 2.120, Deno (Edge Functions), Vitest (new, app tests), `deno test` (function tests), Gemini API `generateContent` over `fetch`.
+**Tech Stack:** React 19, Vite 8, TypeScript 7, react-router 7, Supabase JS 2.120, Deno (Edge Functions), Vitest + PGlite (new, app and SQL tests), `deno test` (function tests), Gemini API `generateContent` over `fetch`.
 
 **Spec:** `docs/superpowers/specs/2026-12-20-prototype-design.md`
 
 ## Global Constraints
 
 - Work only on branch `prototype`. Never push to or merge into `main`.
-- No secret in the repo or in any `VITE_` variable. Server secrets: `GOOGLE_AI_API_KEY` (already set), `AI_PROVIDER`, `AI_MODEL`, `ANTHROPIC_API_KEY` (placeholder, unused while `AI_PROVIDER=google`).
-- Ask the owner before every deploy, secret change, push, Supabase setting change or SQL run. The owner types keys himself.
-- No database migration in this plan. Recipes are saved in their original language; translations go only into `recipes.translations`.
-- Gemini call: `POST https://generativelanguage.googleapis.com/v1beta/models/{AI_MODEL}:generateContent`, header `x-goog-api-key: <GOOGLE_AI_API_KEY>`, body fields camelCase: `contents[].parts[]` with `{ text }` or `{ inlineData: { mimeType, data } }`, `generationConfig.responseMimeType = "application/json"`, and `generationConfig.responseJsonSchema` **only for models whose id starts with `gemini-`** (Gemma structured output is not documented: for `gemma-*` put the schema in the prompt instead). Text is at `candidates[0].content.parts[].text`. (Verified against Google's docs on 2026-12-20; `generateContent` is labelled legacy but supported, and is the only endpoint the Gemma docs show.)
-- Default `AI_MODEL`: `gemini-3.6-flash`. Second model to compare during testing: `gemma-4-31b-it`. Both listed as free of charge; exact free-tier limits are not published per model.
-- Default kitchen for a new device: name `My kitchen`, display name `Me` (existing `create_household` RPC adds Favorites, Lunch, Dinner, Keto).
-- UI copy in English. Recipe content stays in its own language.
+- No secret in the repo or in any `VITE_` variable. Server secrets: `GOOGLE_AI_API_KEY` (set), `AI_PROVIDER`, `AI_MODEL`, `ANTHROPIC_API_KEY` (placeholder, unused while `AI_PROVIDER=google`).
+- Ask the owner before every deploy, secret change, push, Supabase setting change or SQL run. The owner types keys and runs SQL himself.
+- Never run `supabase db push`: 0001 and 0002 were applied by hand and aren't in the CLI history. `0003` is run by the owner in the SQL editor.
+- Recipes are saved in their original language; translations live only in `recipes.translations`.
+- Gemini call: `POST https://generativelanguage.googleapis.com/v1beta/models/{AI_MODEL}:generateContent`, header `x-goog-api-key`, camelCase body: `contents[].parts[]` of `{ text }` or `{ inlineData: { mimeType, data } }`; `generationConfig.responseMimeType = "application/json"`; `generationConfig.responseJsonSchema` only for model ids starting `gemini-` (for `gemma-*` the schema goes in the prompt). Text at `candidates[0].content.parts[].text`. (Google docs, 2026-12-20.)
+- Default `AI_MODEL`: `gemini-3.6-flash`. Comparison model: `gemma-4-31b-it`.
+- New device kitchen: name `My kitchen`, display name `Me`.
+- Cuisine keys (single source `supabase/functions/_shared/cuisines.ts`, imported by the app too): `polish` Polish 🇵🇱, `italian` Italian 🇮🇹, `french` French 🇫🇷, `mediterranean` Greek & Mediterranean 🇬🇷, `spanish` Spanish 🇪🇸, `middle_eastern` Middle Eastern 🧆, `indian` Indian 🇮🇳, `chinese` Chinese 🇨🇳, `japanese` Japanese 🇯🇵, `thai_vietnamese` Thai & Vietnamese 🇹🇭, `mexican` Mexican 🇲🇽, `american` American 🇺🇸, `other` Other 🌍.
+- UI copy in English; recipe content in its own language.
 
 ## Review Focus
 
-1. **Anonymous sign-ins switched off in Supabase** (or the call fails): the app shows "Can't start the app: anonymous sign-ins are off in Supabase" with a Retry button, never an endless spinner. Test in Task 4.
-2. **Free daily AI limit reached** (HTTP 429 from Google): import shows "Today's free AI limit is used up. Try again tomorrow."; a save still succeeds and the recipe shows a "Try again" translation button. Tests in Task 2 and Task 6.
-3. **AI answer unusable** (not JSON, wrapped in ``` fences, missing fields, `found: false` for a blurry photo or non-recipe page, translated ingredient list of a different length): a clear "Couldn't read a recipe there" error, never a half-filled draft or a mismatched translation. Tests in Task 1.
-4. **Odd recipe numbers:** servings 0 or missing, ingredients with no amount ("sól do smaku"), stepper pushed below 1: no `NaN`, unscaled lines stay as written, stepper floor is 1. Tests in Task 5.
-5. **Dinner with little to work with:** empty kitchen, a group with one recipe, every question skipped, nothing matches the time limit: roulette says why it can't spin; questions return the best matches it has or "No recipe fits, try fewer answers". Tests in Task 7.
+1. **Anonymous sign-ins off in Supabase:** the app shows "Can't start the app: anonymous sign-ins are off in Supabase." with Retry, never an endless spinner. Test in Task 4.
+2. **Free daily AI limit reached (HTTP 429):** import shows "Today's free AI limit is used up. Try again tomorrow."; a save still succeeds and the recipe offers "Try again" for its translation. Tests in Tasks 2 and 7.
+3. **Unusable AI answer** (not JSON, wrapped in ``` fences, missing fields, `found: false`, translated lists of a different length, a cuisine outside the list): a clear error or `cuisine: null`, never a half-filled draft or mismatched translation. Tests in Task 1.
+4. **Odd recipe numbers:** servings 0 or missing, ingredients without an amount, stepper below 1: no `NaN`, unscaled lines as written, stepper floor 1. Tests in Task 6.
+5. **Quiz with little to work with:** empty kitchen, every question skipped, answers that rule out everything, roulette filter with 0 or 1 recipes. Tests in Task 8.
 
 ---
 
-### Task 1: Recipe schema and AI output validation (function side)
+### Task 1: Recipe validation and cuisines (function side)
 
 **Files:**
-- Create: `supabase/functions/deno.json` — `{ "nodeModulesDir": "none" }` so Deno ignores the app's `node_modules`.
-- Create: `supabase/functions/_shared/recipe.ts`
-- Test: `supabase/functions/_shared/recipe_test.ts`
+- Create: `supabase/functions/deno.json` (`{ "nodeModulesDir": "none" }`), `supabase/functions/_shared/cuisines.ts`, `supabase/functions/_shared/recipe.ts`
+- Test: `supabase/functions/_shared/recipe_test.ts`, `supabase/functions/_shared/cuisines_test.ts`
 
 **Interfaces:**
-- Produces:
-  - `type Lang = 'pl' | 'en'`
-  - `interface ExtractedRecipe { title: string; description: string | null; servings: number | null; prep_minutes: number | null; cook_minutes: number | null; ingredients: string[]; steps: string[]; language: Lang }`
-  - `interface Ingredient { qty: number | null; unit: string | null; name: string; note?: string | null }`
+- Produces, in `cuisines.ts` (pure TS, no Deno APIs, imported by the app with a `.ts` extension):
+  - `const CUISINES: readonly { key: Cuisine; label: string; flag: string }[]` (the list in Global Constraints, that order)
+  - `type Cuisine = 'polish' | ... | 'other'`
+  - `isCuisine(x: unknown): x is Cuisine`
+  - `cuisineFromText(text: string | string[] | null | undefined): Cuisine | null` — maps schema.org `recipeCuisine` values in English or Polish (e.g. "Italian", "kuchnia włoska", "Polska", "Asian" → null, "Thai" → `thai_vietnamese`, "Greek" → `mediterranean`) by lower-cased keyword stems; unknown → `null`.
+- Produces, in `recipe.ts`:
+  - `type Lang = 'pl' | 'en'`; `interface Ingredient { qty: number | null; unit: string | null; name: string; note?: string | null }`
+  - `interface ExtractedRecipe { title; description: string | null; servings: number | null; prep_minutes: number | null; cook_minutes: number | null; ingredients: string[]; steps: string[]; language: Lang; cuisine: Cuisine | null }`
   - `interface TranslatableRecipe { title: string; description: string | null; ingredients: Ingredient[]; steps: string[]; language: Lang }`
-  - `interface Translation { title: string; description: string | null; ingredients: Ingredient[]; steps: string[] }` (the shape stored in `recipes.translations[lang]`, same as the app's `Pick<Recipe,'title'|'description'|'ingredients'|'steps'>`)
-  - `const EXTRACT_SCHEMA` (the existing `RECIPE_SCHEMA` from `import-recipe/index.ts`, moved here unchanged)
-  - `const TRANSLATE_SCHEMA` — object `{ title: string, description: string|null, ingredients: [{ unit: string|null, name: string, note: string|null }], steps: string[] }`, all required, `additionalProperties: false`
-  - `class RecipeReadError extends Error` (message is user-facing)
-  - `parseModelJson(text: string): unknown` — strips one surrounding ```json fence, then `JSON.parse`; throws `RecipeReadError("Couldn't read a recipe there. Try a clearer photo or another link.")` on failure
-  - `validateExtracted(x: unknown): ExtractedRecipe` — throws `RecipeReadError` with `"No recipe found there."` when `found === false`, the read error above when the title is empty or ingredients or steps are empty; coerces non-integer or non-positive numbers to `null`; unknown language becomes `'pl'` if the text has Polish letters, else `'en'`
-  - `validateTranslation(x: unknown, original: TranslatableRecipe): Translation` — throws `RecipeReadError("Couldn't translate this recipe. Try again.")` if the ingredient or step count differs; copies each `qty` from `original.ingredients[i]`, takes `unit`, `name`, `note` from the model
+  - `interface Translation { title: string; description: string | null; ingredients: Ingredient[]; steps: string[] }`
+  - `interface TranslationResult { translation: Translation; cuisine: Cuisine | null }`
+  - `EXTRACT_SCHEMA` (existing `RECIPE_SCHEMA` plus required `cuisine`: enum of the keys or null), `EXTRACT_INSTRUCTIONS` (existing `INSTRUCTIONS` plus a line "cuisine: pick the closest from the list, or null if unclear"), `TRANSLATE_SCHEMA` (`title`, `description` string|null, `ingredients: [{ unit: string|null, name: string, note: string|null }]`, `steps: string[]`, `cuisine` enum or null; all required, `additionalProperties: false`)
+  - `class RecipeReadError extends Error` (user-facing message)
+  - `parseModelJson(text: string): unknown` — strips one surrounding ```/```json fence, `JSON.parse`; failure → `RecipeReadError("Couldn't read a recipe there. Try a clearer photo or another link.")`
+  - `validateExtracted(x: unknown): ExtractedRecipe` — `found === false` → `RecipeReadError("No recipe found there.")`; empty title, ingredients or steps → the read error; non-integer or ≤ 0 numbers → `null`; bad language → `'pl'` if Polish letters appear, else `'en'`; cuisine not in the list → `null`
+  - `validateTranslation(x: unknown, original: TranslatableRecipe): TranslationResult` — ingredient or step count mismatch → `RecipeReadError("Couldn't translate this recipe. Try again.")`; `qty` always from `original.ingredients[i]`
 
-- [ ] **Step 1: Write the failing tests** in `recipe_test.ts` (`Deno.test`, `assertEquals`/`assertThrows` from `jsr:@std/assert`):
-  - `parseModelJson('```json\n{"a":1}\n```')` → `{ a: 1 }`; `parseModelJson('nope')` throws `RecipeReadError`.
-  - `validateExtracted({ found: false, ... })` throws with message `"No recipe found there."`.
-  - `validateExtracted` with `servings: 2.5`, `prep_minutes: -3` → `servings: null`, `prep_minutes: null`; with `ingredients: []` throws.
-  - `validateTranslation` with 2 translated ingredients for a 3-ingredient original throws; with matching counts returns `qty` from the original (`200`) and `name` from the model (`"flour"`).
-- [ ] **Step 2: Run** `cd supabase/functions && deno test _shared/` — expect FAIL (module not found).
-- [ ] **Step 3: Implement** `_shared/recipe.ts` with the signatures above.
-- [ ] **Step 4: Run** `cd supabase/functions && deno test _shared/` — expect PASS.
-- [ ] **Step 5: Commit** `git add supabase/functions/deno.json supabase/functions/_shared/recipe.ts supabase/functions/_shared/recipe_test.ts && git commit -m "Validate AI recipe output"`
+- [ ] **Step 1: Write failing tests** (`Deno.test`, `jsr:@std/assert`): fenced JSON parses; `'nope'` throws `RecipeReadError`; `found: false` → "No recipe found there."; `servings: 2.5`, `prep_minutes: -3` → `null`; `ingredients: []` throws; `cuisine: 'klingon'` → `null`; translation with 2 ingredients for 3 throws; matching counts keep `qty: 200` from the original and `name: 'flour'` from the model. `cuisineFromText('kuchnia włoska') === 'italian'`, `('Polish') === 'polish'`, `(['Thai']) === 'thai_vietnamese'`, `('Greek') === 'mediterranean'`, `('Fusion') === null`, `(null) === null`.
+- [ ] **Step 2: Run** `cd supabase/functions && deno test _shared/` → FAIL.
+- [ ] **Step 3: Implement** `cuisines.ts` and `recipe.ts`.
+- [ ] **Step 4: Run** `cd supabase/functions && deno test _shared/` → PASS.
+- [ ] **Step 5: Commit** `git add supabase/functions/deno.json supabase/functions/_shared && git commit -m "Validate AI recipe output and add cuisines"`
 
 ### Task 2: AI providers (Google and Anthropic)
 
 **Files:**
-- Create: `supabase/functions/_shared/ai.ts`, `supabase/functions/_shared/ai_google.ts`, `supabase/functions/_shared/ai_anthropic.ts`
-- Test: `supabase/functions/_shared/ai_google_test.ts`, `supabase/functions/_shared/ai_test.ts`
+- Create: `supabase/functions/_shared/ai.ts`, `_shared/ai_google.ts`, `_shared/ai_anthropic.ts`
+- Test: `_shared/ai_google_test.ts`, `_shared/ai_test.ts`
 
 **Interfaces:**
-- Consumes: everything from Task 1.
+- Consumes: Task 1.
 - Produces:
   - `type AiInput = { kind: 'page'; url: string; text: string } | { kind: 'photos'; images: { data: string; mediaType: string }[] }`
-  - `interface AiProvider { extractRecipe(input: AiInput): Promise<ExtractedRecipe>; translateRecipe(recipe: TranslatableRecipe, target: Lang): Promise<Translation> }`
-  - `class AiError extends Error { kind: 'limit' | 'auth' | 'blocked' | 'service' }` with user-facing messages: limit → `"Today's free AI limit is used up. Try again tomorrow."`; auth → `"The AI key isn't working. Check GOOGLE_AI_API_KEY in Supabase."`; blocked → `"The AI declined to read this."`; service → `"The AI service had a problem. Try again in a moment."`
-  - `getProvider(env: (name: string) => string | undefined): AiProvider` — reads `AI_PROVIDER` (default `google`), `AI_MODEL` (default `gemini-3.6-flash` for google, `claude-opus-5-5` for anthropic), and the provider's key; throws `AiError('auth')` if the key is missing.
-  - In `ai_google.ts`: `type GooglePart = { text: string } | { inlineData: { mimeType: string; data: string } }`; `buildGoogleRequest(model: string, parts: GooglePart[], schema: object): object`; `readGoogleResponse(status: number, json: unknown): string` returning the joined text; `googleProvider(apiKey: string, model: string, fetchFn = fetch): AiProvider`.
-  - In `ai_anthropic.ts`: `anthropicProvider(apiKey: string, model: string): AiProvider` — the existing `askClaude` logic from `import-recipe/index.ts` moved here, plus a translate call using `TRANSLATE_SCHEMA`.
-- Prompts: keep the existing `INSTRUCTIONS` text for extraction (moved to `_shared/recipe.ts` as `EXTRACT_INSTRUCTIONS`). Translation prompt: "Translate this recipe from {Polish|English} to {English|Polish}. Keep every ingredient and step in the same order and count. Translate units to the usual unit words of the target language. Return only JSON matching the schema." For `gemma-*` models append "Return only JSON, no other text, matching this JSON Schema:" plus the schema.
+  - `interface AiProvider { extractRecipe(input: AiInput): Promise<ExtractedRecipe>; translateRecipe(recipe: TranslatableRecipe, target: Lang): Promise<TranslationResult> }`
+  - `class AiError extends Error { kind: 'limit' | 'auth' | 'blocked' | 'service' }` — messages: limit "Today's free AI limit is used up. Try again tomorrow."; auth "The AI key isn't working. Check GOOGLE_AI_API_KEY in Supabase."; blocked "The AI declined to read this."; service "The AI service had a problem. Try again in a moment."
+  - `getProvider(env: (name: string) => string | undefined): AiProvider` — `AI_PROVIDER` default `google`; `AI_MODEL` default `gemini-3.6-flash` (google) / `claude-opus-5-5` (anthropic); missing key → `AiError('auth')`
+  - `ai_google.ts`: `type GooglePart = { text: string } | { inlineData: { mimeType: string; data: string } }`; `buildGoogleRequest(model: string, parts: GooglePart[], schema: object): object`; `readGoogleResponse(status: number, json: unknown): string`; `googleProvider(apiKey: string, model: string, fetchFn: typeof fetch = fetch): AiProvider`
+  - `ai_anthropic.ts`: `anthropicProvider(apiKey: string, model: string): AiProvider` — the existing `askClaude` code moved here (keeps `fallbacks: 'default'`), plus translate with `TRANSLATE_SCHEMA`.
+- Translation prompt: "Translate this recipe from {Polish|English} to {English|Polish}. Keep every ingredient and step in the same order and count. Translate unit words to the usual ones in the target language; never change numbers. Also pick the cuisine from the list, or null. Return only JSON matching the schema." For `gemma-*`: append "Return only JSON, no other text, matching this JSON Schema:" and the schema.
 
-- [ ] **Step 1: Write the failing tests** in `ai_google_test.ts`:
-  - `buildGoogleRequest('gemini-3.6-flash', [{ text: 'x' }], EXTRACT_SCHEMA)` has `generationConfig.responseMimeType === 'application/json'` and `generationConfig.responseJsonSchema === EXTRACT_SCHEMA`.
-  - `buildGoogleRequest('gemma-4-31b-it', ...)` has `responseMimeType` but no `responseJsonSchema`, and its last text part contains `"JSON Schema"`.
-  - `readGoogleResponse(200, { candidates: [{ content: { parts: [{ text: '{"a"' }, { text: ':1}' }] }, finishReason: 'STOP' }] })` → `'{"a":1}'`.
-  - `readGoogleResponse(429, {...})` throws `AiError` kind `limit`; `401` and `403` → `auth`; `500` → `service`; `200` with `promptFeedback.blockReason: 'SAFETY'` or `finishReason: 'SAFETY'` → `blocked`; `finishReason: 'MAX_TOKENS'` → `RecipeReadError`.
-  - `googleProvider('k', 'gemini-3.6-flash', fakeFetch).extractRecipe({ kind: 'photos', images: [{ data: 'AAA', mediaType: 'image/jpeg' }] })` calls the URL `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent` with header `x-goog-api-key: k` and returns a validated `ExtractedRecipe`.
-  - In `ai_test.ts`: `getProvider(() => undefined)` throws `AiError` kind `auth`; with `AI_PROVIDER=google` and a key it returns a provider.
-- [ ] **Step 2: Run** `cd supabase/functions && deno test _shared/` — expect FAIL.
-- [ ] **Step 3: Implement** `ai.ts`, `ai_google.ts`, `ai_anthropic.ts` with the signatures above.
-- [ ] **Step 4: Run** `cd supabase/functions && deno test _shared/ && deno check _shared/*.ts` — expect PASS.
+- [ ] **Step 1: Write failing tests:** gemini request has `responseMimeType` and `responseJsonSchema === EXTRACT_SCHEMA`; gemma request has no `responseJsonSchema` and its last text part includes "JSON Schema"; `readGoogleResponse(200, two text parts)` joins them; 429 → `limit`; 401/403 → `auth`; 500 → `service`; `promptFeedback.blockReason: 'SAFETY'` or `finishReason: 'SAFETY'` → `blocked`; `finishReason: 'MAX_TOKENS'` → `RecipeReadError`; `googleProvider('k','gemini-3.6-flash', fakeFetch).extractRecipe(photos)` hits `.../models/gemini-3.6-flash:generateContent` with header `x-goog-api-key: k` and returns a validated recipe; `getProvider(() => undefined)` → `AiError` `auth`.
+- [ ] **Step 2: Run** `cd supabase/functions && deno test _shared/` → FAIL.
+- [ ] **Step 3: Implement** the three files.
+- [ ] **Step 4: Run** `cd supabase/functions && deno test _shared/ && deno check _shared/*.ts` → PASS.
 - [ ] **Step 5: Commit** `git add supabase/functions/_shared && git commit -m "Add Google and Anthropic AI providers"`
 
-### Task 3: Edge function uses the provider and gains a translate action
+### Task 3: Migration 0003 and the import function
 
 **Files:**
-- Modify: `supabase/functions/import-recipe/index.ts`
+- Create: `supabase/migrations/0003_cuisine_and_translations.sql`
+- Test: `supabase/tests/0003.test.ts` (Vitest + `@electric-sql/pglite`)
+- Modify: `package.json` (devDependencies `vitest`, `@electric-sql/pglite`; script `"test": "vitest run"`), `supabase/functions/import-recipe/index.ts`
 
 **Interfaces:**
-- Consumes: `getProvider`, `AiError`, `RecipeReadError`, `validateTranslation` input types (Tasks 1–2).
-- Produces (HTTP contract the app uses):
-  - `POST { householdId, url }` or `{ householdId, images }` → `200 { draft }` (unchanged shape, `ImportDraft` in `src/lib/api.ts`).
-  - `POST { action: 'translate', recipeId }` → reads the recipe with the user's client (RLS), translates to the other language, writes `translations = { [target]: Translation }` with the user's client, returns `200 { language: target }`.
-  - Errors: `AiError` limit → 429, other `AiError` and `RecipeReadError` → 422, auth/membership as today (401/403); body always `{ error: <user-facing message> }`.
+- Migration (additive, idempotent where possible):
+  - `alter table public.recipes add column if not exists cuisine text check (cuisine in (<the 13 keys>))`
+  - `create or replace function public.recipes_before_update() returns trigger` — if any of `title, description, ingredients, steps, language` changed and `translations` did not, set `new.translations = '{}'`; set `new.updated_at = now()` only if the row changed in any column other than `translations`, `cuisine`, `updated_at` (compare `to_jsonb(new) - ...` with `to_jsonb(old) - ...`).
+  - `drop trigger if exists recipes_touch on public.recipes; create trigger recipes_touch before update on public.recipes for each row execute function public.recipes_before_update();`
+- Function HTTP contract:
+  - `{ householdId, url }` / `{ householdId, images }` → `200 { draft }`; `draft` gains `cuisine: Cuisine | null` (from `cuisineFromText(recipe.recipeCuisine)` for embedded data, from the AI otherwise). Photo drafts keep `image_path: null`.
+  - `{ action: 'translate', recipeId }` → reads the recipe with the user's client (RLS; no row → 404 "Recipe not found."), translates to the other language, updates `translations = { [target]: translation }` and, only if `cuisine` is null, `cuisine`; returns `200 { language }`.
+  - `AiError` limit → 429; other `AiError` and `RecipeReadError` → 422; body always `{ error }`.
 
-- [ ] **Step 1: Replace** `askClaude` calls with `getProvider(Deno.env.get).extractRecipe(...)`; keep JSON-LD, page text, image copy, auth and membership checks as they are. Delete the moved Claude code.
-- [ ] **Step 2: Add** the `translate` branch before the import branches: membership is checked by reading the recipe through RLS (no row → 404 `"Recipe not found."`).
-- [ ] **Step 3: Update** the catch block to map `AiError`/`RecipeReadError` to the statuses above.
-- [ ] **Step 4: Run** `cd supabase/functions && deno check import-recipe/index.ts && deno test _shared/` — expect PASS.
-- [ ] **Step 5: Commit** `git add supabase/functions/import-recipe/index.ts && git commit -m "Import and translate through the AI provider"`
+- [ ] **Step 1: Install** `npm install -D vitest @electric-sql/pglite`, add the `test` script.
+- [ ] **Step 2: Write failing SQL tests** in `0003.test.ts`: create a minimal `public.recipes` (id, title, description, ingredients jsonb, steps jsonb, language, translations jsonb default '{}', updated_at timestamptz) and the old trigger, run the migration file, then: updating only `translations` keeps `updated_at` and translations; updating only `cuisine` keeps `updated_at`; updating `title` bumps `updated_at` and clears translations; updating `title` and `translations` together keeps the new translations; `cuisine = 'klingon'` fails the check; running the migration twice doesn't fail.
+- [ ] **Step 3: Run** `npm test` → FAIL.
+- [ ] **Step 4: Write** the migration → `npm test` PASS.
+- [ ] **Step 5: Update** `import-recipe/index.ts`: use `getProvider(Deno.env.get)`; delete the moved Claude code; add `cuisine` to drafts; add the `translate` branch; map errors as above.
+- [ ] **Step 6: Run** `cd supabase/functions && deno check import-recipe/index.ts && deno test _shared/` → PASS.
+- [ ] **Step 7: Commit** `git add package.json package-lock.json supabase && git commit -m "Cuisine migration; import and translate through the AI provider"`
 
-### Task 4: No sign-in: anonymous account and automatic kitchen
+### Task 4: No sign-in
 
 **Files:**
-- Modify: `package.json` (devDependency `vitest`, script `"test": "vitest run"`)
-- Create: `src/lib/bootstrap.ts`
-- Test: `src/lib/bootstrap.test.ts`
+- Create: `src/lib/bootstrap.ts`; Test: `src/lib/bootstrap.test.ts`
 - Modify: `src/lib/session.tsx`, `src/App.tsx`, `src/pages/Settings.tsx`
 
 **Interfaces:**
-- Produces:
-  - `ensureSession(client: Pick<SupabaseClient, 'auth'>): Promise<Session>` — returns the stored session, or calls `auth.signInAnonymously()`; on error throws `Error("Can't start the app: anonymous sign-ins are off in Supabase.")` when the error message mentions anonymous sign-ins being disabled, else the original message.
-  - `ensureHousehold(getMine: () => Promise<Household | null>, create: (name: string, displayName: string) => Promise<unknown>): Promise<Household>` — returns the existing kitchen or creates `My kitchen` / `Me` and reads it back.
-  - `AppState` gains `startError: string | null` and `retry: () => void`.
+- `ensureSession(auth: Pick<SupabaseClient['auth'], 'getSession' | 'signInAnonymously'>): Promise<Session>` — stored session, else `signInAnonymously()`; an error mentioning anonymous sign-ins being disabled → `Error("Can't start the app: anonymous sign-ins are off in Supabase.")`, others rethrown.
+- `ensureHousehold(getMine: () => Promise<Household | null>, create: (name: string, displayName: string) => Promise<unknown>): Promise<Household>` — creates `My kitchen` / `Me` when none, then reads it back.
+- `AppState` gains `startError: string | null` and `retry: () => void`.
 
-- [ ] **Step 1: Install** `npm install -D vitest` and add the `test` script.
-- [ ] **Step 2: Write the failing tests** in `bootstrap.test.ts` with fake clients: stored session returned without calling `signInAnonymously`; no session → `signInAnonymously` called once; `signInAnonymously` error `"Anonymous sign-ins are disabled"` → the friendly message; `ensureHousehold` with none calls `create('My kitchen', 'Me')` once and returns the read-back kitchen; with one existing it doesn't call `create`.
-- [ ] **Step 3: Run** `npm test` — expect FAIL.
-- [ ] **Step 4: Implement** `bootstrap.ts`; in `session.tsx` call `ensureSession` on start and `ensureHousehold` in `refresh`, setting `startError` on failure.
-- [ ] **Step 5: Update** `App.tsx`: remove the `Login` and `Setup` branches; when `startError` is set, show it with a Retry button (calls `retry`). In `Settings.tsx` hide the invite section, "Signed in as" and Sign out (signing out would lose the kitchen); keep "Install on iPhone".
-- [ ] **Step 6: Run** `npm test && npm run build && npm run lint` — expect PASS, no new lint warnings.
-- [ ] **Step 7: Commit** `git add package.json package-lock.json src && git commit -m "Prototype: start without sign-in"`
-- [ ] **Step 8: Checkpoint with the owner (ask first, one at a time):** owner turns on "Allow anonymous sign-ins" in Supabase; then, with his OK, `supabase secrets set AI_PROVIDER=google AI_MODEL=gemini-3.6-flash` and `supabase functions deploy import-recipe`. If calls fail with 401 before reaching the function, redeploy with `--no-verify-jwt` (the function checks the user itself). Run `npm run dev`, open http://localhost:5173: the app opens straight to an empty "My kitchen". Import one recipe link and one photo through the existing Add screen to prove the AI works end to end before building the rest.
+- [ ] **Step 1: Write failing tests** with fakes: stored session → no `signInAnonymously` call; no session → one call; error "Anonymous sign-ins are disabled" → the friendly message; `ensureHousehold` creates once when none, never when one exists.
+- [ ] **Step 2: Run** `npm test` → FAIL.
+- [ ] **Step 3: Implement** `bootstrap.ts`; use it in `session.tsx`.
+- [ ] **Step 4: Update** `App.tsx`: remove the `Login` and `Setup` branches; show `startError` with Retry. `Settings.tsx`: hide the invite section, "Signed in as" and Sign out; keep "Install on iPhone" plus a line "Prototype: this kitchen lives only in this app on this phone."
+- [ ] **Step 5: Run** `npm test && npm run build && npm run lint` → PASS, no new lint warnings.
+- [ ] **Step 6: Commit** `git add src && git commit -m "Prototype: start without sign-in"`
 
-### Task 5: Add screen with two options; servings and shopping list
+### Task 5: Checkpoint with the owner (live)
 
-**Files:**
-- Modify: `src/pages/Import.tsx`, `src/pages/RecipeEdit.tsx`, `src/pages/RecipeView.tsx`, `src/App.tsx`, `src/index.css`
-- Create: `src/lib/shopping.ts`, `src/components/ServingsStepper.tsx`, `src/pages/ShoppingList.tsx`
-- Test: `src/lib/shopping.test.ts`
+No code. Ask before each step, one at a time:
 
-**Interfaces:**
-- Consumes: `formatIngredient(ing, factor)` from `src/lib/ingredients.ts`.
-- Produces:
-  - `scaleFactor(baseServings: number | null | undefined, servings: number): number` — `servings / base`, or `1` when base is missing or ≤ 0.
-  - `clampServings(n: number): number` — integer, minimum 1, maximum 99.
-  - `shoppingListText(recipe: Pick<Recipe,'title'|'servings'|'ingredients'>, servings: number): string` — `"<title> (<servings> servings)"`, blank line, one `formatIngredient(ing, factor)` per line.
-  - `loadTicks(recipeId: string): Set<number>` / `saveTicks(recipeId: string, ticks: Set<number>): void` — `localStorage` key `shopping:<recipeId>`.
-  - Route `/recipe/:id/shopping?servings=N`.
+- [ ] **Step 1:** Owner turns on "Allow anonymous sign-ins" (Supabase → Authentication → Sign In / Providers).
+- [ ] **Step 2:** Owner runs `supabase/migrations/0003_cuisine_and_translations.sql` in the SQL editor. Verify read-only: `select column_name from information_schema.columns where table_name='recipes' and column_name='cuisine'` (owner runs it, or with OK via `supabase db query` if available).
+- [ ] **Step 3:** With OK: `supabase secrets set AI_PROVIDER=google AI_MODEL=gemini-3.6-flash`, then `supabase functions deploy import-recipe`. If requests fail with 401 before the function runs, redeploy with `--no-verify-jwt`.
+- [ ] **Step 4:** `npm run dev`, open http://localhost:5173 in the Browser pane: the app opens on an empty "My kitchen". Import one recipe link with embedded data and one photo (a sample recipe image made locally). Expected: drafts filled, cuisine set where possible.
 
-- [ ] **Step 1: Write the failing tests** in `shopping.test.ts`: `scaleFactor(4, 2) === 0.5`; `scaleFactor(0, 3) === 1`; `scaleFactor(null, 3) === 1`; `clampServings(0) === 1`; `clampServings(2.6) === 3`; `shoppingListText` for `{ title: 'Pierogi', servings: 4, ingredients: [{ qty: 500, unit: 'g', name: 'mąki' }, { qty: null, unit: null, name: 'sól do smaku' }] }` at 2 servings equals `"Pierogi (2 servings)\n\n250 g mąki\nsól do smaku"`.
-- [ ] **Step 2: Run** `npm test` — expect FAIL.
-- [ ] **Step 3: Implement** `shopping.ts`.
-- [ ] **Step 4: Run** `npm test` — expect PASS.
-- [ ] **Step 5: Build the UI:** `Import.tsx` keeps exactly two cards, **Paste a link** and **Take a picture** (file input `accept="image/*" multiple`, no `capture`, up to 4), and drops "Start blank". `/new` without a draft in router state redirects to `/add`. `RecipeView` gets the `ServingsStepper` (− / number / +, using `clampServings`) feeding `formatIngredient(ing, factor)`, and a "Shopping list" link to the new route. `ShoppingList` shows checkboxes (ticks via `loadTicks`/`saveTicks`), **Share** (`navigator.share({ text })`, falling back to clipboard) and **Copy**.
-- [ ] **Step 6: Run** `npm test && npm run build && npm run lint` — expect PASS.
-- [ ] **Step 7: Commit** `git add src && git commit -m "Two-way Add screen, servings and shopping list"`
-
-### Task 6: Automatic translation
+### Task 6: Add screen, cuisine in the editor and recipe page, servings and shopping list
 
 **Files:**
-- Create: `src/lib/translation.ts`
-- Test: `src/lib/translation.test.ts`
-- Modify: `src/lib/api.ts` (`saveRecipe` clears translations; `requestTranslation`), `src/pages/RecipeEdit.tsx`, `src/pages/RecipeView.tsx`
+- Create: `src/lib/shopping.ts`, `src/components/ServingsStepper.tsx`, `src/pages/ShoppingList.tsx`; Test: `src/lib/shopping.test.ts`
+- Modify: `src/pages/Import.tsx`, `src/pages/RecipeEdit.tsx`, `src/pages/RecipeView.tsx`, `src/lib/types.ts` (`Recipe.cuisine: Cuisine | null`; `RecipeDraft` includes it), `src/lib/api.ts` (`ImportDraft.cuisine`), `src/App.tsx`, `src/index.css`
 
 **Interfaces:**
-- Consumes: the `translate` action from Task 3.
-- Produces:
-  - `otherLang(lang: Lang): Lang`
-  - `type TranslationState = { status: 'ready' } | { status: 'running' } | { status: 'failed'; message: string } | { status: 'none' }`
-  - `translationState(recipe: Recipe, running: ReadonlySet<string>, failed: ReadonlyMap<string, string>): TranslationState` — `ready` when `recipe.translations[otherLang(recipe.language)]` exists, else `running`/`failed`/`none`.
-  - `requestTranslation(recipeId: string): Promise<void>` in `api.ts` — invokes the function with `{ action: 'translate', recipeId }`, surfacing `{ error }` like `callImport` does.
-  - A tiny store in `translation.ts`: `startTranslation(recipeId, run: () => Promise<void>, onDone: () => void): void`, `useTranslationStore(): { running: ReadonlySet<string>; failed: ReadonlyMap<string, string> }` (module-level state + `useSyncExternalStore`).
-  - `saveRecipe` sends `translations: {}` on every insert and update.
+- `scaleFactor(baseServings: number | null | undefined, servings: number): number` (base missing or ≤ 0 → 1); `clampServings(n: number): number` (round, 1–99); `shoppingListText(recipe: Pick<Recipe,'title'|'servings'|'ingredients'>, servings: number): string` (`"<title> (<n> servings)"`, blank line, one `formatIngredient(ing, factor)` per line); `loadTicks(recipeId): Set<number>` / `saveTicks(recipeId, ticks)` (localStorage `shopping:<id>`).
+- Route `/recipe/:id/shopping?servings=N`.
 
-- [ ] **Step 1: Write the failing tests** in `translation.test.ts`: `otherLang('pl') === 'en'`; `translationState` → `ready` with `translations.en` present on a Polish recipe, `running` when the id is in `running`, `failed` with the stored message, else `none`; `startTranslation` with a rejecting `run` (`new Error("Today's free AI limit is used up. Try again tomorrow.")`) leaves the id in `failed` with that message and out of `running`.
-- [ ] **Step 2: Run** `npm test` — expect FAIL.
-- [ ] **Step 3: Implement** `translation.ts`, `requestTranslation`, and the `translations: {}` in `saveRecipe`.
-- [ ] **Step 4: Run** `npm test` — expect PASS.
-- [ ] **Step 5: Wire the UI:** after a successful save in `RecipeEdit`, call `startTranslation(savedId, () => requestTranslation(savedId), refresh)` without awaiting, then navigate. `RecipeView` shows a `PL | EN` toggle: original language by default; the other side shows the stored translation (ingredients through the same scaled `formatIngredient`), or "Translating…", or the failure message with **Try again**, or (state `none`, e.g. recipes saved by the live app) a **Translate** button.
-- [ ] **Step 6: Run** `npm test && npm run build && npm run lint` — expect PASS.
+- [ ] **Step 1: Write failing tests:** `scaleFactor(4,2) === 0.5`; `scaleFactor(0,3) === 1`; `scaleFactor(null,3) === 1`; `clampServings(0) === 1`; `clampServings(2.6) === 3`; `shoppingListText({ title: 'Pierogi', servings: 4, ingredients: [{ qty: 500, unit: 'g', name: 'mąki' }, { qty: null, unit: null, name: 'sól do smaku' }] }, 2) === "Pierogi (2 servings)\n\n250 g mąki\nsól do smaku"`.
+- [ ] **Step 2: Run** `npm test` → FAIL. **Step 3: Implement** `shopping.ts`. **Step 4: Run** → PASS.
+- [ ] **Step 5: UI:** `Import.tsx` has exactly two cards, **Paste a link** and **Take a picture** (`accept="image/*" multiple`, no `capture`, first 4 used); `/new` without a draft redirects to `/add`. `RecipeEdit` gets a cuisine `<select>` (None + `CUISINES`), filled from the draft, saved with the recipe. `RecipeView` shows the cuisine tag (`flag label`), the `ServingsStepper` feeding `formatIngredient(ing, factor)`, and a "Shopping list" link. `ShoppingList` shows checkboxes, **Share** (`navigator.share`, else clipboard) and **Copy**.
+- [ ] **Step 6: Run** `npm test && npm run build && npm run lint` → PASS.
+- [ ] **Step 7: Commit** `git add src && git commit -m "Two-way Add screen, cuisine, servings and shopping list"`
+
+### Task 7: Automatic translation
+
+**Files:**
+- Create: `src/lib/translation.ts`; Test: `src/lib/translation.test.ts`
+- Modify: `src/lib/api.ts`, `src/pages/RecipeEdit.tsx`, `src/pages/RecipeView.tsx`
+
+**Interfaces:**
+- `otherLang(lang: Lang): Lang`
+- `type TranslationState = { status: 'ready' } | { status: 'running' } | { status: 'failed'; message: string } | { status: 'none' }`
+- `translationState(recipe: Recipe, running: ReadonlySet<string>, failed: ReadonlyMap<string, string>): TranslationState`
+- `startTranslation(recipeId: string, run: () => Promise<void>, onDone: () => void): void`; `useTranslationStore(): { running: ReadonlySet<string>; failed: ReadonlyMap<string, string> }` (module state + `useSyncExternalStore`)
+- `requestTranslation(recipeId: string): Promise<void>` in `api.ts` (function `{ action: 'translate', recipeId }`, errors surfaced like `callImport`)
+- `saveRecipe` sends `translations: {}` on insert and update.
+
+- [ ] **Step 1: Write failing tests:** `otherLang('pl') === 'en'`; `translationState` → `ready` with `translations.en` on a Polish recipe, `running` when in `running`, `failed` with the message, else `none`; `startTranslation` with a rejecting `run` ("Today's free AI limit is used up. Try again tomorrow.") ends with the id in `failed`, not `running`, and calls `onDone`.
+- [ ] **Step 2: Run** → FAIL. **Step 3: Implement.** **Step 4: Run** → PASS.
+- [ ] **Step 5: UI:** after a successful save, `startTranslation(savedId, () => requestTranslation(savedId), refresh)` without awaiting, then navigate. `RecipeView` gets a `PL | EN` toggle: the other side shows the translation (scaled ingredients), "Translating…", the failure message with **Try again**, or, for state `none`, a **Translate** button.
+- [ ] **Step 6: Run** `npm test && npm run build && npm run lint` → PASS.
 - [ ] **Step 7: Commit** `git add src && git commit -m "Translate recipes automatically after saving"`
 
-### Task 7: Dinner tab: roulette and three questions
+### Task 8: Dinner tab: roulette and quiz
 
 **Files:**
-- Create: `src/lib/text.ts` (move `norm` out of `RecipeList.tsx` as `normalize(s: string): string`), `src/lib/dinner.ts`, `src/pages/Dinner.tsx`, `src/components/Roulette.tsx`, `src/components/DinnerQuestions.tsx`
-- Test: `src/lib/dinner.test.ts`
-- Modify: `src/pages/RecipeList.tsx` (import `normalize`), `src/App.tsx` (route `/dinner`, fifth tab "🎲 Dinner" between Add and Groups), `src/index.css`
+- Create: `src/lib/text.ts` (`normalize(s: string): string`, moved from `norm` in `RecipeList.tsx`), `src/lib/dinner.ts`, `src/pages/Dinner.tsx`, `src/components/Roulette.tsx`, `src/components/DinnerQuiz.tsx`; Test: `src/lib/dinner.test.ts`
+- Modify: `src/pages/RecipeList.tsx`, `src/App.tsx` (route `/dinner`, tab "🎲 Dinner" between Add and Groups), `src/index.css`
 
 **Interfaces:**
-- Produces:
-  - `recipesInGroup(recipes: Recipe[], groupId: string | null): Recipe[]`
-  - `pickRandom<T>(items: T[], rand: () => number = Math.random): T | null`
-  - `interface DinnerAnswers { maxMinutes: 15 | 30 | 60 | null; groupId: string | null; useUp: string }`
-  - `interface Suggestion { recipe: Recipe; reason: string }`
-  - `suggestDinner(recipes: Recipe[], answers: DinnerAnswers, groups: RecipeGroup[]): Suggestion[]` — at most 3.
+- `filterRecipes(recipes: Recipe[], f: { groupId: string | null; cuisine: Cuisine | null }): Recipe[]`
+- `pickRandom<T>(items: T[], rand: () => number = Math.random): T | null`
+- `type Effort = 'easy' | 'normal' | 'big'`; `effortOf(r: Recipe): Effort` (easy: ≤ 8 ingredients and ≤ 5 steps; big: > 12 ingredients or > 8 steps)
+- `interface QuizAnswers { maxMinutes: 15 | 30 | 60 | null; cuisine: Cuisine | null; groupId: string | null; effort: Effort | null; useUp: string; avoid: string }`
+- `interface Suggestion { recipe: Recipe; reason: string }`
+- `interface QuizResult { suggestions: Suggestion[]; relax: { answer: keyof QuizAnswers; message: string } | null }`
+- `suggestDinner(recipes: Recipe[], answers: QuizAnswers, groups: RecipeGroup[]): QuizResult`
 
-Ranking (the spec leaves the formula open; this is the decision):
-- Group: if `groupId` is set, only recipes in that group.
-- Time: `total = (prep_minutes ?? 0) + (cook_minutes ?? 0)`, unknown when both are null. If `maxMinutes` is set, drop recipes with a known `total > maxMinutes`; known and within the limit scores +2; unknown scores 0.
-- Use-up: split `normalize(useUp)` on commas and whitespace, keep words of 3+ letters; +1 for each word found in any `normalize(ingredient.name)`. Recipes with no match stay in.
+Rules (the spec's decisions, in order):
+- Hide: `avoid` words (split on commas/whitespace, 3+ letters, `normalize`d) found in any ingredient name; group ≠ `groupId`; cuisine ≠ `cuisine`; known `total = prep + cook` > `maxMinutes` (total unknown when both null).
+- Score: known time within the limit +2; effort match +1; +1 per `useUp` word found in ingredient names.
 - Sort by score desc, then title; take 3.
-- Reason, joined with ", ": `"<total> min"` when known, the group's name when chosen, `"uses <words>"` when any matched. Empty → `"from your recipes"`.
+- Reason, joined by ", ": `"<total> min"` or `"time unknown"` (only when a limit was set), cuisine label when chosen, group name when chosen, `"quick"`/`"a proper cook"` on effort match, `"uses <words>"`; empty → `"from your recipes"`.
+- If 0 results but the kitchen has recipes: for each set strict answer (maxMinutes, cuisine, groupId, avoid), count how many recipes it alone hides; `relax` names the one hiding the most, message e.g. `"Nothing fits. Try without the time limit?"` / `"...without the cuisine?"` / `"...without the kind of meal?"` / `"...without the avoid list?"`.
 
-Roulette: pick the winner with `pickRandom` first, then show a wheel of at most 12 names that includes the winner and rotate it (CSS transform, about 3 s, ease-out) to land on the winner; then **Open recipe** and **Spin again**. With 0 recipes: "Add a recipe first."; with 1: "Only one recipe here: <title>" plus **Open recipe**.
+Roulette: group chips and cuisine chips (each with "All"); winner from `pickRandom(filterRecipes(...))`; wheel of up to 12 names including the winner, CSS rotate ~3 s ease-out landing on it; then **Open recipe** / **Spin again**. 0 recipes: "Add a recipe first." (or "Nothing matches these filters."); 1: "Only one recipe here: <title>" with **Open recipe**.
 
-Questions: one per screen, each with **Skip**: 1) "How much time do you have?" 15 / 30 / 60 / No limit; 2) "What are you in the mood for?" group chips; 3) "Anything you want to use up?" text field. Then up to 3 suggestion cards with their reasons, or "No recipe fits, try fewer answers" with **Start over**.
+Quiz: six screens in spec order, each with **Skip** and **Back**: time (15 / 30 / 1 hour / No rush), cuisine (cuisines present in the kitchen + Any), kind of meal (groups + Any), effort (Quick and easy / Normal / I feel like cooking), use up (text), avoid (text). Results: up to 3 cards with reason and **Open**; or the `relax` message with a button that drops that answer; **Start over**.
 
-- [ ] **Step 1: Write the failing tests** in `dinner.test.ts`:
-  - `pickRandom([], ...) === null`; `pickRandom(['a','b','c'], () => 0.99) === 'c'`.
-  - `recipesInGroup` keeps only recipes whose `recipe_group_items` contain the id; `null` returns all.
-  - `suggestDinner` with all answers skipped on 5 recipes returns 3, sorted by title, reasons `"from your recipes"` or `"<n> min"`.
-  - `maxMinutes: 30` drops a 45-minute recipe, keeps a 20-minute one (reason starts `"20 min"`) ranked above one with no times.
-  - `useUp: "kurczak, ryż"` ranks a recipe with ingredients `kurczaka` and `ryżu` first with reason containing `"uses kurczak, ryz"` (normalized words) — assert `reason.includes('uses')`.
-  - Empty recipe list → `[]`.
-- [ ] **Step 2: Run** `npm test` — expect FAIL.
-- [ ] **Step 3: Implement** `text.ts`, `dinner.ts`, and switch `RecipeList` to `normalize`.
-- [ ] **Step 4: Run** `npm test` — expect PASS.
-- [ ] **Step 5: Build** `Dinner.tsx` (Roulette on top with a group filter chip row incl. "All", Questions below), `Roulette.tsx`, `DinnerQuestions.tsx`, the tab and route.
-- [ ] **Step 6: Run** `npm test && npm run build && npm run lint` — expect PASS.
-- [ ] **Step 7: Commit** `git add src && git commit -m "Dinner tab: roulette and what's for dinner"`
+- [ ] **Step 1: Write failing tests:** `pickRandom([]) === null`; `pickRandom(['a','b','c'], () => 0.99) === 'c'`; `filterRecipes` by group and by cuisine; `effortOf` at the boundaries (8 ingredients + 5 steps → easy; 13 ingredients → big; 9 steps → big); all skipped on 5 recipes → 3 by title with `"from your recipes"`; `maxMinutes: 30` hides 45 min, ranks 20 min (`"20 min"`) above unknown (`"time unknown"`); `avoid: "pieczarki"` hides a recipe with `pieczarkami`; `useUp: "kurczak, ryż"` ranks the recipe with `kurczaka` and `ryżu` first with a reason including `"uses"`; Keto + 15 min with no match → `relax.answer === 'maxMinutes'` when the time limit hides more; empty kitchen → no suggestions, `relax: null`.
+- [ ] **Step 2: Run** → FAIL. **Step 3: Implement** `text.ts`, `dinner.ts`; switch `RecipeList` to `normalize`. **Step 4: Run** → PASS.
+- [ ] **Step 5: Build** `Dinner.tsx`, `Roulette.tsx`, `DinnerQuiz.tsx`, tab and route.
+- [ ] **Step 6: Run** `npm test && npm run build && npm run lint` → PASS.
+- [ ] **Step 7: Commit** `git add src && git commit -m "Dinner tab: roulette and quiz"`
 
-### Task 8: Try it on the iPhone
+### Task 9: Review, push and iPhone test
 
 **Files:**
-- Modify: `.gitignore` (already has the Supabase CLI state lines; commit them here)
-- Modify: `NOTES.md` (prototype status, secrets used, the two accepted translation quirks and the migration that fixes them before merge, how to switch `AI_MODEL`), `CLAUDE.md` (add `npm test`, `deno test` and the `supabase/functions/_shared` layout; commit it here).
+- Modify: `.gitignore` (Supabase CLI state lines), `NOTES.md` (prototype status, secrets, how to switch `AI_MODEL`, migration 0003 applied, scorecard table: recipe, type, model, fixes needed, notes), `CLAUDE.md` (add `npm test`, `deno test`, `supabase/functions/_shared`, never `db push`)
 
-- [ ] **Step 1: Redeploy** the function if Tasks 5–7 changed it (they shouldn't): with the owner's OK, `supabase functions deploy import-recipe`.
-- [ ] **Step 2: Push** with the owner's OK: `git push -u origin prototype`. Read the Vercel preview URL from the GitHub commit status (`gh api repos/wojciechtymicki/Homebook/commits/$(git rev-parse HEAD)/statuses`) or the owner's Vercel dashboard. If the link asks for a Vercel sign-in, the owner signs in once in Safari.
-- [ ] **Step 3: Owner tests on the iPhone** (Safari, then Add to Home Screen): 3 Polish and 3 English recipe links (at least one without embedded data), a printed cookbook page, a handwritten card, a screenshot; servings and shopping list share; translation both ways; roulette and questions. Then switch `AI_MODEL=gemma-4-31b-it` (owner's OK) and repeat the photo tests to compare.
-- [ ] **Step 4: Commit** `git add .gitignore NOTES.md CLAUDE.md && git commit -m "Document the prototype"`, push with the owner's OK.
+- [ ] **Step 1:** Whole-branch review by a fresh reviewer; fix what it finds; `npm test && npm run build && npm run lint && (cd supabase/functions && deno test _shared/)` → PASS.
+- [ ] **Step 2: Commit** `git add .gitignore NOTES.md CLAUDE.md && git commit -m "Document the prototype"`.
+- [ ] **Step 3:** With OK, redeploy the function if it changed since Task 5, then `git push -u origin prototype`. Find the preview URL (`gh api repos/wojciechtymicki/Homebook/commits/$(git rev-parse HEAD)/statuses` or the Vercel dashboard).
+- [ ] **Step 4:** Owner signs in to Vercel once in Safari, installs to the Home Screen, tests only from the icon with the 8–10 recipe set on `gemini-3.6-flash`, then (with OK) `AI_MODEL=gemma-4-31b-it`, filling the scorecard.
