@@ -34,6 +34,27 @@ To finish it:
 3. Test with a few Polish and English recipe sites and a cookbook photo, then merge to `main`.
 4. Check the function still gets `SUPABASE_ANON_KEY` in its environment with the new publishable keys; if not, read the publishable key from another env var.
 
+## Prototype (branch `prototype`, not on `main`)
+
+A no-sign-in prototype of phases 2–5, for testing on the owner's iPhone from the Vercel preview link. Plan and design: `docs/superpowers/`.
+
+- No sign-in: each device signs in anonymously and gets its own empty "My kitchen" (Supabase setting "Allow anonymous sign-ins" is on). The live `main` app keeps working with email sign-in.
+- Add a recipe only by link (schema.org data first, AI fallback) or by up to 4 photos (AI). Every import opens as a draft to check.
+- Cuisine tag (13 fixed cuisines), servings stepper, shopping list with ticks, automatic PL/EN translation after every save, Dinner tab with roulette and a 6-question quiz.
+- AI: Google Gemini free tier through `import-recipe`. Secrets set: `GOOGLE_AI_API_KEY`, `AI_PROVIDER=google`, `AI_MODEL=gemini-3.6-flash` (`ANTHROPIC_API_KEY` is a placeholder, unused). Translation takes about 20–30 s.
+- `0003_cuisine_and_translations.sql` applied by hand on 2026-12-20: adds `recipes.cuisine`; translation and cuisine updates no longer move a recipe up the list; editing a recipe's text clears its old translation.
+- Screen board (dev only): `screen-board/board.html` on the dev server shows every screen and state with sample data.
+
+### Model scorecard (to fill in)
+
+Same 8–10 recipes (links and photos, Polish and English) through each model; switch with `supabase secrets set AI_MODEL=...`.
+
+| Recipe | Source | gemini-3.6-flash | gemma-4-31b-it | Notes |
+|---|---|---|---|---|
+| | | | | |
+
+Seen so far with gemini-3.6-flash: Polish ingredient names come back in the base form ("100 g mąka" rather than "mąki").
+
 ## Remaining phases
 
 3. Rescale servings (multiply parsed `qty`, `formatIngredient(ing, factor)` already supports it) and a per-recipe shopping list to copy or share.
