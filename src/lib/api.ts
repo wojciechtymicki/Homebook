@@ -114,7 +114,7 @@ export async function deleteGroup(id: string) {
 }
 
 /** Shrink a phone photo before upload so storage stays small and pages load fast. */
-async function shrinkImage(file: File, maxSide = 1600): Promise<Blob> {
+export async function shrinkImage(file: File, maxSide = 1600): Promise<Blob> {
   const bitmap = await createImageBitmap(file)
   const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height))
   const canvas = document.createElement('canvas')
@@ -142,4 +142,49 @@ export async function imageUrl(path: string): Promise<string | null> {
   if (!data) return null
   urlCache.set(path, { url: data.signedUrl, expires: Date.now() + 60 * 60 * 23 * 1000 })
   return data.signedUrl
+}
+
+export interface ImportDraft {
+  title: string
+  description: string | null
+  servings: number | null
+  prep_minutes: number | null
+  cook_minutes: number | null
+  ingredients: string[]
+  steps: string[]
+  language: 'pl' | 'en'
+  source_url: string | null
+  image_path: string | null
+  source: 'structured-data' | 'ai'
+}
+
+async function callImport(body: Record<string, unknown>): Promise<ImportDraft> {
+  const { data, error } = await supabase.functions.invoke('import-recipe', { body })
+  if (error) {
+    // the function returns { error } with a non-2xx status; surface its message
+    const ctx = (error as { context?: Response }).context
+    const detail = ctx ? await ctx.json().catch(() => null) : null
+    throw new Error(detail?.error ?? error.message)
+  }
+  return (data as { draft: ImportDraft }).draft
+}
+
+export function importFromUrl(householdId: string, url: string) {
+  return callImport({ householdId, url })
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result).split(',')[1])
+    r.onerror = () => reject(r.error)
+    r.readAsDataURL(blob)
+  })
+}
+
+export async function importFromPhotos(householdId: string, files: File[]) {
+  const images = await Promise.all(
+    files.slice(0, 4).map(async (f) => ({ data: await blobToBase64(await shrinkImage(f, 2000)), mediaType: 'image/jpeg' })),
+  )
+  return callImport({ householdId, images })
 }

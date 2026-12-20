@@ -29,7 +29,7 @@ export default function RecipeList() {
     <main className="page">
       <header className="page-head">
         <h1>Recipes</h1>
-        <Link to="/new" className="btn primary small">Add</Link>
+        <Link to="/add" className="btn primary small">Add</Link>
       </header>
       <input
         type="search"
@@ -53,7 +53,7 @@ export default function RecipeList() {
       {shown.length === 0 ? (
         <div className="empty">
           <p>{recipes.length === 0 ? 'No recipes yet. Add your first one!' : 'Nothing matches.'}</p>
-          {recipes.length === 0 && <Link to="/new" className="btn primary">Add a recipe</Link>}
+          {recipes.length === 0 && <Link to="/add" className="btn primary">Add a recipe</Link>}
         </div>
       ) : (
         <ul className="grid">

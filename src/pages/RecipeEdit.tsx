@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useApp } from '../lib/session'
-import { saveRecipe, uploadRecipeImage } from '../lib/api'
-import { ingredientsToText, parseIngredients } from '../lib/ingredients'
+import { saveRecipe, uploadRecipeImage, type ImportDraft } from '../lib/api'
+import { ingredientsToText, parseIngredientLine, parseIngredients } from '../lib/ingredients'
 import type { Lang } from '../lib/types'
 import RecipeImage from '../components/RecipeImage'
 
@@ -21,7 +21,20 @@ export default function RecipeEdit() {
   const { id } = useParams()
   const nav = useNavigate()
   const { household, recipes, groups, refresh } = useApp()
-  const existing = id ? recipes.find((r) => r.id === id) : undefined
+  const location = useLocation()
+  const imported = (location.state as { draft?: ImportDraft } | null)?.draft
+  // An imported draft becomes a recipe-shaped starting point; its ingredient lines go through our parser.
+  const existing = id
+    ? recipes.find((r) => r.id === id)
+    : imported
+      ? {
+          ...imported,
+          servings: imported.servings ?? 2,
+          ingredients: imported.ingredients.map(parseIngredientLine).filter((x) => x !== null),
+          recipe_group_items: [] as { group_id: string }[],
+          id: undefined,
+        }
+      : undefined
 
   const [title, setTitle] = useState(existing?.title ?? '')
   const [description, setDescription] = useState(existing?.description ?? '')
@@ -70,7 +83,7 @@ export default function RecipeEdit() {
           image_path: imagePath,
         },
         groupIds,
-        existing?.id,
+        id,
       )
       await refresh()
       nav(`/recipe/${savedId}`, { replace: true })
@@ -84,9 +97,14 @@ export default function RecipeEdit() {
     <main className="page">
       <header className="page-head">
         <button type="button" className="btn link" onClick={() => nav(-1)}>Cancel</button>
-        <h1 className="small-title">{existing ? 'Edit recipe' : 'New recipe'}</h1>
+        <h1 className="small-title">{id ? 'Edit recipe' : imported ? 'Check the import' : 'New recipe'}</h1>
         <span />
       </header>
+      {imported && (
+        <p className="notice import-badge">
+          {imported.source === 'ai' ? '✨ Read by AI.' : '✅ Imported from the page.'} Check everything, then save.
+        </p>
+      )}
       <form className="stack" onSubmit={submit}>
         <label className="photo-pick">
           <RecipeImage path={imagePath} alt="" className="hero" />
