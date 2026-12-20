@@ -8,8 +8,11 @@ const ANON_OFF = "Can't start the app: anonymous sign-ins are off in Supabase."
 export async function ensureSession(
   auth: Pick<SupabaseClient['auth'], 'getSession' | 'signInAnonymously'>,
 ): Promise<Session> {
-  const { data } = await auth.getSession()
+  const { data, error } = await auth.getSession()
   if (data.session) return data.session
+  // A stored session that failed to refresh (offline, server hiccup) must not be replaced
+  // by a new anonymous account: that would silently swap this phone's kitchen for an empty one.
+  if (error) throw new Error("Couldn't reach the server to open your kitchen. Check your connection and tap Retry.")
   const res = await auth.signInAnonymously()
   if (res.error || !res.data.session) {
     const message = res.error?.message ?? 'Could not start a session.'

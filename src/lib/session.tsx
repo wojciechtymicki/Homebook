@@ -36,7 +36,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       .then((s) => !cancelled && setSession(s))
       .catch((e: Error) => !cancelled && setStartError(e.message))
       .finally(() => !cancelled && setAuthReady(true))
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s))
+    const { data } = supabase.auth.onAuthStateChange((event, s) => {
+      setSession(s)
+      // without sign-in there is no way back to a lost session; say so instead of spinning forever
+      if (event === 'SIGNED_OUT') {
+        setStartError("This phone's session has ended, so its kitchen can't be opened. Retry starts a new, empty kitchen.")
+      }
+    })
     return () => {
       cancelled = true
       data.subscription.unsubscribe()

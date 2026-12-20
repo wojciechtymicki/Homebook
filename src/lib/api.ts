@@ -1,5 +1,6 @@
 import { supabase } from './supabase'
 import type { Cuisine } from './cuisine'
+import { functionErrorMessage } from './functionError'
 import type { Household, Recipe, RecipeDraft, RecipeGroup } from './types'
 
 function check<T>(res: { data: T; error: { message: string } | null }): T {
@@ -149,11 +150,7 @@ export async function imageUrl(path: string): Promise<string | null> {
 /** Ask the server to translate a saved recipe into the other language and store it. */
 export async function requestTranslation(recipeId: string): Promise<void> {
   const { error } = await supabase.functions.invoke('import-recipe', { body: { action: 'translate', recipeId } })
-  if (error) {
-    const ctx = (error as { context?: Response }).context
-    const detail = ctx ? await ctx.json().catch(() => null) : null
-    throw new Error(detail?.error ?? error.message)
-  }
+  if (error) throw new Error(await functionErrorMessage(error))
 }
 
 export interface ImportDraft {
@@ -173,12 +170,8 @@ export interface ImportDraft {
 
 async function callImport(body: Record<string, unknown>): Promise<ImportDraft> {
   const { data, error } = await supabase.functions.invoke('import-recipe', { body })
-  if (error) {
-    // the function returns { error } with a non-2xx status; surface its message
-    const ctx = (error as { context?: Response }).context
-    const detail = ctx ? await ctx.json().catch(() => null) : null
-    throw new Error(detail?.error ?? error.message)
-  }
+  // the function returns { error } with a non-2xx status; surface its message
+  if (error) throw new Error(await functionErrorMessage(error))
   return (data as { draft: ImportDraft }).draft
 }
 

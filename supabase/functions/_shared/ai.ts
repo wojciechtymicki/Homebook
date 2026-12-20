@@ -13,10 +13,12 @@ export interface AiProvider {
   translateRecipe(recipe: TranslatableRecipe, target: Lang): Promise<TranslationResult>
 }
 
-export type AiErrorKind = 'limit' | 'auth' | 'blocked' | 'service'
+export type AiErrorKind = 'limit' | 'busy' | 'slow' | 'auth' | 'blocked' | 'service'
 
 const MESSAGES: Record<AiErrorKind, string> = {
   limit: "Today's free AI limit is used up. Try again tomorrow.",
+  busy: 'Too many AI requests right now. Wait a minute and try again.',
+  slow: 'The AI took too long. Try again.',
   auth: "The AI key isn't working. Check GOOGLE_AI_API_KEY in Supabase.",
   blocked: 'The AI declined to read this.',
   service: 'The AI service had a problem. Try again in a moment.',

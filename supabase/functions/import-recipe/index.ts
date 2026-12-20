@@ -186,8 +186,15 @@ async function translate(supabase: SupabaseClient, recipeId: string): Promise<Re
   const patch: Record<string, unknown> = { translations: { [target]: translation } }
   if (!recipe.cuisine && cuisine) patch.cuisine = cuisine
   // only if nobody edited the recipe meanwhile; otherwise this translation is already stale
-  const { error } = await supabase.from('recipes').update(patch).eq('id', recipeId).eq('updated_at', recipe.updated_at)
+  const { data: saved, error } = await supabase
+    .from('recipes')
+    .update(patch)
+    .eq('id', recipeId)
+    .eq('updated_at', recipe.updated_at)
+    .select('id')
   if (error) throw new Error(error.message)
+  // never report success for a translation that wasn't stored
+  if (!saved?.length) return json({ error: 'The recipe changed while it was being translated. Try again.' }, 409)
   return json({ language: target })
 }
 
@@ -260,7 +267,7 @@ Deno.serve(async (req) => {
   } catch (e) {
     if (e instanceof AiError) {
       console.error('AI error', e.kind, e.message)
-      return json({ error: e.message }, e.kind === 'limit' ? 429 : 422)
+      return json({ error: e.message }, e.kind === 'limit' || e.kind === 'busy' ? 429 : 422)
     }
     if (e instanceof RecipeReadError) return json({ error: e.message }, 422)
     console.error(e)

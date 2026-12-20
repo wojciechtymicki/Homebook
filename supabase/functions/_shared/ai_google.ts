@@ -24,21 +24,27 @@ export function buildGoogleRequest(model: string, parts: GooglePart[], schema: o
     : [...parts, { text: `Return only JSON, no other text, matching this JSON Schema:\n${JSON.stringify(schema)}` }]
   return {
     contents: [{ role: 'user', parts: allParts }],
+    // Gemini 3 thinks at "medium" by default, which made translations take minutes;
+    // "low" is Google's advice for latency-sensitive work. Gemma gets no thinking setting.
     generationConfig: constrained
-      ? { responseMimeType: 'application/json', responseJsonSchema: schema }
+      ? { responseMimeType: 'application/json', responseJsonSchema: schema, thinkingConfig: { thinkingLevel: 'low' } }
       : { responseMimeType: 'application/json' },
   }
 }
 
 type GoogleBody = {
-  error?: { message?: string }
+  error?: { message?: string; details?: { violations?: { quotaId?: string }[] }[] }
   promptFeedback?: { blockReason?: string }
   candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[]
 }
 
 export function readGoogleResponse(status: number, json: unknown): string {
   const body = (json ?? {}) as GoogleBody
-  if (status === 429) throw new AiError('limit')
+  if (status === 429) {
+    // the free tier has per-minute and per-day quotas; only the daily one means "tomorrow"
+    const daily = (body.error?.details ?? []).some((d) => d.violations?.some((v) => /PerDay/i.test(v.quotaId ?? '')))
+    throw new AiError(daily ? 'limit' : 'busy')
+  }
   if (status === 401 || status === 403) throw new AiError('auth')
   if (status === 400 && /api key/i.test(body.error?.message ?? '')) throw new AiError('auth')
   if (status < 200 || status >= 300) throw new AiError('service')
@@ -56,7 +62,15 @@ export function readGoogleResponse(status: number, json: unknown): string {
 
 const LANG_NAME: Record<Lang, string> = { pl: 'Polish', en: 'English' }
 
-export function googleProvider(apiKey: string, model: string, fetchFn: typeof fetch = fetch): AiProvider {
+// Supabase stops a function after 150 s; give up well before that with a clear message.
+const TIMEOUT_MS = 100_000
+
+export function googleProvider(
+  apiKey: string,
+  model: string,
+  fetchFn: typeof fetch = fetch,
+  timeoutMs = TIMEOUT_MS,
+): AiProvider {
   async function ask(parts: GooglePart[], schema: object): Promise<unknown> {
     let res: Response
     try {
@@ -64,9 +78,10 @@ export function googleProvider(apiKey: string, model: string, fetchFn: typeof fe
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify(buildGoogleRequest(model, parts, schema)),
+        signal: AbortSignal.timeout(timeoutMs),
       })
-    } catch {
-      throw new AiError('service')
+    } catch (e) {
+      throw new AiError((e as Error)?.name === 'TimeoutError' ? 'slow' : 'service')
     }
     const json = await res.json().catch(() => null)
     if (!res.ok) console.error('Google AI error', res.status, JSON.stringify(json))

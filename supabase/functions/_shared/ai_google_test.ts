@@ -35,7 +35,7 @@ Deno.test('readGoogleResponse maps HTTP errors to AiError kinds', () => {
       return (e as AiError).kind
     }
   }
-  assertEquals(kind(429), 'limit')
+  assertEquals(kind(429), 'busy')
   assertEquals(kind(401), 'auth')
   assertEquals(kind(403), 'auth')
   assertEquals(kind(500), 'service')
@@ -93,12 +93,47 @@ Deno.test('googleProvider sends photos to generateContent with the key header', 
   assertEquals(r.cuisine, 'polish')
 })
 
-Deno.test('googleProvider turns a 429 into the free-limit message', async () => {
-  const fakeFetch = (async () => new Response('{"error":{}}', { status: 429 })) as typeof fetch
+const quota429 = (quotaId: string) => ({
+  error: {
+    code: 429,
+    message: 'Quota exceeded',
+    details: [
+      { '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId }] },
+      { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '38s' },
+    ],
+  },
+})
+
+Deno.test('googleProvider turns a daily-quota 429 into the free-limit message', async () => {
+  const body = JSON.stringify(quota429('GenerateRequestsPerDayPerProjectPerModel-FreeTier'))
+  const fakeFetch = (async () => new Response(body, { status: 429 })) as typeof fetch
   await assertRejects(
     () => googleProvider('k', 'gemini-3.6-flash', fakeFetch).extractRecipe({ kind: 'page', url: 'https://x', text: 'x' }),
     AiError,
     "Today's free AI limit is used up. Try again tomorrow.",
+  )
+})
+
+Deno.test('a per-minute 429 says to wait a minute, not until tomorrow', () => {
+  const e = assertThrows(() => readGoogleResponse(429, quota429('GenerateRequestsPerMinutePerProjectPerModel-FreeTier')), AiError)
+  assertEquals(e.kind, 'busy')
+  assertEquals(e.message, 'Too many AI requests right now. Wait a minute and try again.')
+})
+
+Deno.test('gemini requests ask for low thinking; gemma requests send no thinking setting', () => {
+  const gemini = buildGoogleRequest('gemini-3.6-flash', [{ text: 'x' }], EXTRACT_SCHEMA) as Req
+  assertEquals(gemini.generationConfig.thinkingConfig, { thinkingLevel: 'low' })
+  const gemma = buildGoogleRequest('gemma-4-31b-it', [{ text: 'x' }], EXTRACT_SCHEMA) as Req
+  assertEquals('thinkingConfig' in gemma.generationConfig, false)
+})
+
+Deno.test('googleProvider gives up with a clear message when the AI takes too long', async () => {
+  const hang = ((_url: string, init?: RequestInit) =>
+    new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)))) as typeof fetch
+  await assertRejects(
+    () => googleProvider('k', 'gemini-3.6-flash', hang, 20).extractRecipe({ kind: 'page', url: 'https://x', text: 'x' }),
+    AiError,
+    'The AI took too long. Try again.',
   )
 })
 

@@ -6,9 +6,11 @@ import type { Household } from './types'
 const session = { access_token: 't', user: { id: 'u1' } } as unknown as Session
 const kitchen: Household = { id: 'h1', name: 'My kitchen', invite_code: 'ABC' }
 
+let storedError: { message: string } | null = null
+
 function fakeAuth(stored: Session | null, anon: { data: { session: Session | null }; error: { message: string } | null }) {
   return {
-    getSession: vi.fn(async () => ({ data: { session: stored }, error: null })),
+    getSession: vi.fn(async () => ({ data: { session: stored }, error: storedError })),
     signInAnonymously: vi.fn(async () => anon),
   }
 }
@@ -31,6 +33,14 @@ describe('ensureSession', () => {
     await expect(ensureSession(auth as never)).rejects.toThrow(
       "Can't start the app: anonymous sign-ins are off in Supabase.",
     )
+  })
+
+  it('never replaces a session it could not restore with a new empty kitchen', async () => {
+    storedError = { message: 'Failed to fetch' }
+    const auth = fakeAuth(null, { data: { session }, error: null })
+    await expect(ensureSession(auth as never)).rejects.toThrow("Couldn't reach the server to open your kitchen. Check your connection and tap Retry.")
+    expect(auth.signInAnonymously).not.toHaveBeenCalled()
+    storedError = null
   })
 
   it('passes other errors through', async () => {
