@@ -32,3 +32,13 @@ export async function ensureHousehold(
   if (!created) throw new Error('Could not create your kitchen.')
   return created
 }
+
+/**
+ * The auth library reports the session again whenever the app comes back into view.
+ * Keep the current object for the same person, so the app doesn't reload every screen
+ * (and throw away what was being typed). The app only uses the session to know who is
+ * signed in; the client keeps its own fresh token.
+ */
+export function keepSameUser(current: Session | null, next: Session | null): Session | null {
+  return current && next && current.user.id === next.user.id ? current : next
+}

@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 import { createHousehold, getMyHousehold, listGroups, listRecipes } from './api'
-import { ensureHousehold, ensureSession } from './bootstrap'
+import { ensureHousehold, ensureSession, keepSameUser } from './bootstrap'
 import type { Household, Recipe, RecipeGroup } from './types'
 
 interface AppState {
@@ -33,11 +33,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false
     ensureSession(supabase.auth)
-      .then((s) => !cancelled && setSession(s))
+      .then((s) => !cancelled && setSession((current) => keepSameUser(current, s)))
       .catch((e: Error) => !cancelled && setStartError(e.message))
       .finally(() => !cancelled && setAuthReady(true))
     const { data } = supabase.auth.onAuthStateChange((event, s) => {
-      setSession(s)
+      setSession((current) => keepSameUser(current, s))
       // without sign-in there is no way back to a lost session; say so instead of spinning forever
       if (event === 'SIGNED_OUT') {
         setStartError("This phone's session has ended, so its kitchen can't be opened. Retry starts a new, empty kitchen.")

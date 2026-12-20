@@ -1,6 +1,6 @@
 import type { Session } from '@supabase/supabase-js'
 import { describe, expect, it, vi } from 'vitest'
-import { ensureHousehold, ensureSession } from './bootstrap'
+import { ensureHousehold, ensureSession, keepSameUser } from './bootstrap'
 import type { Household } from './types'
 
 const session = { access_token: 't', user: { id: 'u1' } } as unknown as Session
@@ -62,5 +62,19 @@ describe('ensureHousehold', () => {
     const create = vi.fn()
     await expect(ensureHousehold(async () => kitchen, create)).resolves.toEqual(kitchen)
     expect(create).not.toHaveBeenCalled()
+  })
+})
+
+describe('keepSameUser', () => {
+  const again = { access_token: 't2', user: { id: 'u1' } } as unknown as Session
+  const other = { access_token: 't3', user: { id: 'u2' } } as unknown as Session
+
+  it('keeps the current session when the same person is reported again (app comes back into view)', () => {
+    expect(keepSameUser(session, again)).toBe(session)
+  })
+  it('takes a different person or a sign-out', () => {
+    expect(keepSameUser(session, other)).toBe(other)
+    expect(keepSameUser(session, null)).toBeNull()
+    expect(keepSameUser(null, session)).toBe(session)
   })
 })
