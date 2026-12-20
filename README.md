@@ -21,14 +21,14 @@ Planned:
 
 1. Create a free project at [supabase.com](https://supabase.com).
 2. In the Supabase SQL editor, run `supabase/migrations/0001_init.sql`.
-3. Copy `.env.example` to `.env.local` and fill in the project URL and anon key (Project Settings > API).
+3. The public Supabase URL and key are in `.env.production`. For another project, copy `.env.example` to `.env.local` and fill it in.
 4. `npm install` then `npm run dev`.
 
 Optional: in Supabase Authentication > Providers > Email, turn off "Confirm email" so new accounts can sign in right away.
 
 ## Deploy
 
-Import the repo in [Vercel](https://vercel.com), add the two `VITE_SUPABASE_*` environment variables, deploy. Add the Vercel URL under Supabase Authentication > URL Configuration.
+Import the repo in [Vercel](https://vercel.com) and deploy (no settings needed: framework Vite is detected). Add the Vercel URL under Supabase Authentication > URL Configuration.
 
 ## Stack
 
