@@ -145,3 +145,13 @@ fieldset.chips { flex-wrap: wrap; }
 .small-spinner { width: 18px; height: 18px; border-width: 2px; flex: none; }
 .import-badge { font-size: 0.85rem; }
 label.btn { display: block; font-size: 1rem; }
+
+.stepper { display: flex; align-items: center; gap: 12px; margin: 4px 0 10px; }
+.stepper span { min-width: 7.5rem; text-align: center; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cuisine-tag { background: var(--accent-soft); border-radius: 999px; padding: 2px 10px; }
+.list.shopping li { padding: 0; }
+.tick { display: flex; align-items: center; gap: 12px; padding: 12px 14px; width: 100%; }
+.tick input { width: 22px; height: 22px; flex: none; }
+.tick.done { color: var(--muted); text-decoration: line-through; }
+label.btn.disabled { opacity: 0.5; pointer-events: none; }

@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useApp } from '../lib/session'
 import { saveRecipe, uploadRecipeImage, type ImportDraft } from '../lib/api'
 import { ingredientsToText, parseIngredientLine, parseIngredients } from '../lib/ingredients'
 import type { Lang } from '../lib/types'
+import { CUISINES, isCuisine, type Cuisine } from '../lib/cuisine'
 import RecipeImage from '../components/RecipeImage'
 
 function toInt(v: string): number | null {
@@ -44,6 +45,7 @@ export default function RecipeEdit() {
   const [ingredients, setIngredients] = useState(existing ? ingredientsToText(existing.ingredients) : '')
   const [steps, setSteps] = useState(existing ? existing.steps.join('\n\n') : '')
   const [language, setLanguage] = useState<Lang>(existing?.language ?? 'pl')
+  const [cuisine, setCuisine] = useState<Cuisine | null>(existing?.cuisine ?? null)
   const [sourceUrl, setSourceUrl] = useState(existing?.source_url ?? '')
   const [imagePath, setImagePath] = useState<string | null>(existing?.image_path ?? null)
   const [groupIds, setGroupIds] = useState<string[]>(existing?.recipe_group_items?.map((g) => g.group_id) ?? [])
@@ -79,6 +81,7 @@ export default function RecipeEdit() {
           ingredients: parseIngredients(ingredients),
           steps: splitSteps(steps),
           language,
+          cuisine,
           source_url: sourceUrl.trim() || null,
           image_path: imagePath,
         },
@@ -92,6 +95,9 @@ export default function RecipeEdit() {
       setBusy(false)
     }
   }
+
+  // Prototype: recipes are only added by link or photo, so a blank editor goes back to Add.
+  if (!id && !imported) return <Navigate to="/add" replace />
 
   return (
     <main className="page">
@@ -140,6 +146,17 @@ export default function RecipeEdit() {
         <label>
           Steps <span className="muted small">separate steps with an empty line</span>
           <textarea rows={10} value={steps} onChange={(e) => setSteps(e.target.value)} />
+        </label>
+        <label>
+          Cuisine
+          <select value={cuisine ?? ''} onChange={(e) => setCuisine(isCuisine(e.target.value) ? e.target.value : null)}>
+            <option value="">None</option>
+            {CUISINES.map((c) => (
+              <option key={c.key} value={c.key}>
+                {c.flag} {c.label}
+              </option>
+            ))}
+          </select>
         </label>
         <fieldset className="chips">
           <legend>Groups</legend>

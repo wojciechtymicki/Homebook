@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import type { Cuisine } from './cuisine'
 import type { Household, Recipe, RecipeDraft, RecipeGroup } from './types'
 
 function check<T>(res: { data: T; error: { message: string } | null }): T {
@@ -156,6 +157,7 @@ export interface ImportDraft {
   source_url: string | null
   image_path: string | null
   source: 'structured-data' | 'ai'
+  cuisine: Cuisine | null
 }
 
 async function callImport(body: Record<string, unknown>): Promise<ImportDraft> {

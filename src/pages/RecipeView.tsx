@@ -1,16 +1,24 @@
+import { useState } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
 import { useApp } from '../lib/session'
 import { deleteRecipe, toggleGroup } from '../lib/api'
 import { formatIngredient } from '../lib/ingredients'
 import RecipeImage from '../components/RecipeImage'
+import ServingsStepper from '../components/ServingsStepper'
+import { cuisineLabel } from '../lib/cuisine'
+import { clampServings, scaleFactor } from '../lib/shopping'
 
 export default function RecipeView() {
   const { id } = useParams()
   const nav = useNavigate()
   const { recipes, groups, refresh } = useApp()
   const r = recipes.find((x) => x.id === id)
+  const [servings, setServings] = useState<number | null>(null)
   if (!r) return <main className="page"><p>Recipe not found.</p><Link to="/">Back</Link></main>
 
+  const shownServings = servings ?? clampServings(r.servings || 1)
+  const factor = scaleFactor(r.servings, shownServings)
+  const cuisine = cuisineLabel(r.cuisine)
   const inGroup = new Set(r.recipe_group_items?.map((g) => g.group_id))
 
   async function onToggle(groupId: string) {
@@ -35,9 +43,9 @@ export default function RecipeView() {
       <h1>{r.title}</h1>
       {r.description && <p className="muted">{r.description}</p>}
       <div className="meta">
-        <span>🍽️ {r.servings} servings</span>
         {r.prep_minutes ? <span>🔪 {r.prep_minutes} min</span> : null}
         {r.cook_minutes ? <span>🔥 {r.cook_minutes} min</span> : null}
+        {cuisine && <span className="cuisine-tag">{cuisine}</span>}
       </div>
       <div className="chips">
         {groups.map((g) => (
@@ -48,10 +56,14 @@ export default function RecipeView() {
       </div>
 
       <section>
-        <h2>Ingredients</h2>
+        <div className="section-head">
+          <h2>Ingredients</h2>
+          <Link to={`/recipe/${r.id}/shopping?servings=${shownServings}`} className="btn small">🛒 Shopping list</Link>
+        </div>
+        <ServingsStepper value={shownServings} onChange={setServings} />
         <ul className="ingredients">
           {r.ingredients.map((ing, i) => (
-            <li key={i}>{formatIngredient(ing)}</li>
+            <li key={i}>{formatIngredient(ing, factor)}</li>
           ))}
         </ul>
       </section>

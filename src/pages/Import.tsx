@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useApp } from '../lib/session'
 import { importFromPhotos, importFromUrl } from '../lib/api'
 
+// Prototype: exactly two ways to add a recipe. Every import opens as a draft to check before saving.
 export default function Import() {
   const { household } = useApp()
   const nav = useNavigate()
@@ -43,7 +44,7 @@ export default function Import() {
           if (household) run('Reading the page…', () => importFromUrl(household.id, url.trim()))
         }}
       >
-        <h2>🔗 From a link</h2>
+        <h2>🔗 Paste a link</h2>
         <div className="row-form">
           <input type="url" required placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)} />
           <button type="button" className="btn small" onClick={pasteUrl}>Paste</button>
@@ -52,9 +53,9 @@ export default function Import() {
       </form>
 
       <section className="card stack">
-        <h2>📷 From a photo</h2>
-        <p className="muted small">A cookbook page, a handwritten card or a screenshot. You can pick up to 4 photos of the same recipe.</p>
-        <label className="btn primary">
+        <h2>📷 Take a picture</h2>
+        <p className="muted small">A cookbook page, a handwritten card or a screenshot. Up to 4 photos of the same recipe.</p>
+        <label className={`btn primary ${busy ? 'disabled' : ''}`}>
           Take or choose photos
           <input
             type="file"
@@ -63,17 +64,12 @@ export default function Import() {
             hidden
             disabled={!!busy}
             onChange={(e) => {
-              const files = Array.from(e.target.files ?? [])
+              const files = Array.from(e.target.files ?? []).slice(0, 4)
               e.target.value = ''
               if (files.length && household) run('Reading the photo…', () => importFromPhotos(household.id, files))
             }}
           />
         </label>
-      </section>
-
-      <section className="card stack">
-        <h2>✍️ Type it in</h2>
-        <button className="btn" onClick={() => nav('/new', { state: { blank: true } })}>Start blank</button>
       </section>
 
       {busy && (

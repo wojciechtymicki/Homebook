@@ -1,3 +1,5 @@
+import type { Cuisine } from './cuisine'
+
 export type Lang = 'pl' | 'en'
 
 export interface Ingredient {
@@ -32,6 +34,7 @@ export interface Recipe {
   ingredients: Ingredient[]
   steps: string[]
   language: Lang
+  cuisine: Cuisine | null
   translations: Partial<Record<Lang, Pick<Recipe, 'title' | 'description' | 'ingredients' | 'steps'>>>
   source_url: string | null
   image_path: string | null
