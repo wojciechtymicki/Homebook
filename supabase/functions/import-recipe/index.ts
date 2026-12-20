@@ -1,10 +1,11 @@
-// Import a recipe from a web link or from photos of a recipe.
-// POST { url: string, householdId: string }  or  { images: [{ data: base64, mediaType }], householdId }
-// Returns a draft recipe for the user to review before saving.
-import Anthropic from 'npm:@anthropic-ai/sdk@1.23.0'
+// Import a recipe from a web link or from photos of a recipe, and translate saved recipes.
+// POST { url, householdId }  or  { images: [{ data: base64, mediaType }], householdId }  -> { draft }
+// POST { action: 'translate', recipeId }  -> { language }
+// Which AI reads recipes is decided by the AI_PROVIDER / AI_MODEL secrets (see ../_shared/ai.ts).
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.120.1'
-
-const MODEL = 'claude-opus-5-5'
+import { AiError, getProvider } from '../_shared/ai.ts'
+import { cuisineFromText, type Cuisine } from '../_shared/cuisines.ts'
+import { RecipeReadError, type Ingredient, type Lang } from '../_shared/recipe.ts'
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -24,34 +25,8 @@ interface Draft {
   source_url: string | null
   image_path: string | null
   source: 'structured-data' | 'ai'
+  cuisine: Cuisine | null
 }
-
-const RECIPE_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['found', 'title', 'description', 'servings', 'prep_minutes', 'cook_minutes', 'ingredients', 'steps', 'language'],
-  properties: {
-    found: { type: 'boolean', description: 'false if no recipe is present' },
-    title: { type: 'string' },
-    description: { type: ['string', 'null'], description: 'One or two sentences, or null' },
-    servings: { type: ['integer', 'null'] },
-    prep_minutes: { type: ['integer', 'null'] },
-    cook_minutes: { type: ['integer', 'null'] },
-    ingredients: {
-      type: 'array',
-      items: { type: 'string' },
-      description: 'One ingredient per item, formatted "<quantity> <unit> <name>, <note>"',
-    },
-    steps: { type: 'array', items: { type: 'string' } },
-    language: { type: 'string', enum: ['pl', 'en'] },
-  },
-}
-
-const INSTRUCTIONS = `Extract the recipe exactly as written, in its original language (Polish or English). Do not translate.
-- ingredients: one item per ingredient. Start with the quantity as a number (use decimals or simple fractions like 1/2, never words), then the unit, then the ingredient name, then optionally ", note". Example: "200 g mąki pszennej, przesianej" or "1/2 tsp salt". If there is no quantity, write just the name ("sól do smaku").
-- steps: one item per step, without numbering, kept close to the original wording.
-- servings / times: integers if stated or clearly implied, otherwise null.
-- If there is no recipe, set found to false and leave the other fields empty.`
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
@@ -136,6 +111,7 @@ function fromJsonLd(html: string) {
         ingredients,
         steps,
         image: firstImage(recipe.image),
+        cuisine: cuisineFromText(recipe.recipeCuisine as string | string[] | undefined),
       }
     } catch {
       // malformed JSON-LD: try the next block
@@ -155,26 +131,6 @@ function pageText(html: string): string {
     .replace(/\n\s*\n+/g, '\n')
     .trim()
     .slice(0, 60000)
-}
-
-// ---------- Claude ----------
-
-async function askClaude(content: Anthropic.Beta.Messages.BetaContentBlockParam[]) {
-  const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') })
-  const res = await client.beta.messages.create({
-    model: MODEL,
-    max_tokens: 16000,
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
-    output_config: { effort: 'low', format: { type: 'json_schema', schema: RECIPE_SCHEMA } },
-    messages: [{ role: 'user', content: [...content, { type: 'text', text: INSTRUCTIONS }] }],
-  })
-  if (res.stop_reason === 'refusal') throw new Error('The AI declined to read this content.')
-  if (res.stop_reason === 'max_tokens') throw new Error('The recipe was too long to read.')
-  const text = res.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')
-  const out = JSON.parse(text)
-  if (!out.found) throw new Error('No recipe found there.')
-  return out as Omit<Draft, 'source_url' | 'image_path' | 'source'> & { found: boolean }
 }
 
 // ---------- photo of the dish from the page ----------
@@ -203,13 +159,50 @@ async function saveImage(
 const UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
 
+// ---------- translate a saved recipe ----------
+
+const OTHER: Record<Lang, Lang> = { pl: 'en', en: 'pl' }
+
+async function translate(supabase: SupabaseClient, recipeId: string): Promise<Response> {
+  // read through the user's own client, so row-level security decides access
+  const { data: recipe } = await supabase
+    .from('recipes')
+    .select('id, title, description, ingredients, steps, language, cuisine, updated_at')
+    .eq('id', recipeId)
+    .maybeSingle()
+  if (!recipe) return json({ error: 'Recipe not found.' }, 404)
+  const source = recipe.language as Lang
+  const target = OTHER[source]
+  const { translation, cuisine } = await getProvider((n) => Deno.env.get(n)).translateRecipe(
+    {
+      title: recipe.title,
+      description: recipe.description,
+      ingredients: recipe.ingredients as Ingredient[],
+      steps: recipe.steps as string[],
+      language: source,
+    },
+    target,
+  )
+  const patch: Record<string, unknown> = { translations: { [target]: translation } }
+  if (!recipe.cuisine && cuisine) patch.cuisine = cuisine
+  // only if nobody edited the recipe meanwhile; otherwise this translation is already stale
+  const { error } = await supabase.from('recipes').update(patch).eq('id', recipeId).eq('updated_at', recipe.updated_at)
+  if (error) throw new Error(error.message)
+  return json({ language: target })
+}
+
 // ---------- handler ----------
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405)
 
-  const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
+  const publicKey = Deno.env.get('SUPABASE_ANON_KEY') ?? Deno.env.get('SUPABASE_PUBLISHABLE_KEY')
+  if (!publicKey) {
+    console.error('Neither SUPABASE_ANON_KEY nor SUPABASE_PUBLISHABLE_KEY is set')
+    return json({ error: 'The server is missing its Supabase key.' }, 500)
+  }
+  const supabase = createClient(Deno.env.get('SUPABASE_URL')!, publicKey, {
     global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } },
   })
   const { data: userData } = await supabase.auth.getUser()
@@ -217,9 +210,12 @@ Deno.serve(async (req) => {
 
   try {
     const body = await req.json()
+    if (body.action === 'translate') return await translate(supabase, String(body.recipeId ?? ''))
+
     const householdId = String(body.householdId ?? '')
     const { data: member } = await supabase.rpc('is_member', { hid: householdId })
     if (!member) return json({ error: 'Not a member of this kitchen.' }, 403)
+    const ai = () => getProvider((n) => Deno.env.get(n))
 
     if (typeof body.url === 'string') {
       const url = new URL(body.url)
@@ -234,17 +230,18 @@ Deno.serve(async (req) => {
       let draft: Draft
       let imageUrl: string | null
       if (ld) {
+        const { image, ...rest } = ld
         draft = {
-          ...ld,
+          ...rest,
           language: guessLanguage([ld.title, ...ld.ingredients].join(' '), htmlLang),
           source_url: url.toString(),
           image_path: null,
           source: 'structured-data',
         }
-        imageUrl = ld.image ?? ogImage
+        imageUrl = image ?? ogImage
       } else {
-        const ai = await askClaude([{ type: 'text', text: `Recipe web page (${url}):\n\n${pageText(html)}` }])
-        draft = { ...ai, source_url: url.toString(), image_path: null, source: 'ai' }
+        const extracted = await ai().extractRecipe({ kind: 'page', url: url.toString(), text: pageText(html) })
+        draft = { ...extracted, source_url: url.toString(), image_path: null, source: 'ai' }
         imageUrl = ogImage
       }
       if (imageUrl) draft.image_path = await saveImage(supabase, householdId, imageUrl, url.toString())
@@ -252,25 +249,21 @@ Deno.serve(async (req) => {
     }
 
     if (Array.isArray(body.images) && body.images.length) {
-      const images = body.images.slice(0, 4) as { data: string; mediaType: string }[]
-      const content: Anthropic.Beta.Messages.BetaContentBlockParam[] = images.map((img) => ({
-        type: 'image',
-        source: {
-          type: 'base64',
-          media_type: img.mediaType as 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif',
-          data: img.data,
-        },
-      }))
-      content.push({ type: 'text', text: `These ${images.length} photo(s) show one recipe (e.g. a cookbook page or handwritten card).` })
-      const ai = await askClaude(content)
-      const draft: Draft = { ...ai, source_url: null, image_path: null, source: 'ai' }
+      const images = (body.images as { data: string; mediaType: string }[]).slice(0, 4)
+      const extracted = await ai().extractRecipe({ kind: 'photos', images })
+      // a photo of a cookbook page or card isn't a nice dish picture: saved without one
+      const draft: Draft = { ...extracted, source_url: null, image_path: null, source: 'ai' }
       return json({ draft })
     }
 
     return json({ error: 'Send a url or images.' }, 400)
   } catch (e) {
+    if (e instanceof AiError) {
+      console.error('AI error', e.kind, e.message)
+      return json({ error: e.message }, e.kind === 'limit' ? 429 : 422)
+    }
+    if (e instanceof RecipeReadError) return json({ error: e.message }, 422)
     console.error(e)
-    const msg = e instanceof Anthropic.APIError ? 'The AI service had a problem. Try again in a moment.' : (e as Error).message
-    return json({ error: msg }, 500)
+    return json({ error: (e as Error).message || 'Something went wrong.' }, 500)
   }
 })
