@@ -4,7 +4,7 @@ Date: 2026-12-20. Branch: `prototype` (from `claude/phase-2-import`).
 
 ## Intent
 
-Finish every feature the app should have (phases 2 to 5 in `NOTES.md`) so the owner can try the whole app for real on his iPhone before choosing and paying for an AI model. The owner tests alone first; sharing with his wife comes later.
+Finish every feature the app should have (phases 2 to 5 in `NOTES.md`) so the owner can try the whole app for real on his iPhone before choosing and paying for an AI model. The owner tests alone first, with no sign-in; sharing with his wife and Google sign-in come later.
 
 A realistic test must include two things working for real, not as samples:
 
@@ -26,6 +26,7 @@ A realistic test must include two things working for real, not as samples:
 
 - Choosing the final AI model. The prototype uses Google's free tier; the decision comes after testing.
 - Merging to `main` or changing the live app.
+- Sign-in of any kind (Google sign-in comes later), sharing a kitchen between people.
 - A separate test Supabase project. The preview uses the live project and its data (accepted by the owner).
 - Meal planning across days, a combined shopping list for several recipes, nutrition.
 
@@ -87,7 +88,17 @@ The owner picked 1.
 
 ### Import screen
 
-- Kept as on the phase-2 branch (link, photos, blank). Error messages say what to do next (try a photo, try again tomorrow when the free limit is hit).
+- Only two ways to add a recipe (owner's decision): **Paste a link** and **Take a picture**. "Start blank" is removed. Every import opens the editor as a draft to check before saving, and saved recipes can still be edited.
+- "Take a picture" opens the iPhone menu (Take Photo or Photo Library), so screenshots and photos already taken also work; up to 4 photos of one recipe. The photo is read by AI into the recipe (builder's call on keeping the library option).
+- Error messages say what to do next (try a photo, try again tomorrow when the free limit is hit).
+
+### No sign-in (prototype only)
+
+- Owner's decision: no sign-in screen. On first open the app creates an anonymous Supabase account for that device (`signInAnonymously`) and, if it has no kitchen yet, creates one automatically ("My kitchen") with the default groups. The login and create/join-kitchen screens are not shown in the prototype.
+- Row-level security, the household scoping and the edge function's user and membership checks keep working unchanged, because an anonymous user is still a signed-in user to Supabase.
+- Requires the owner to switch on "Allow anonymous sign-ins" in Supabase (Authentication settings). The live app is unaffected: it keeps its password sign-in.
+- Accepted trade-offs: the prototype starts with an empty kitchen, separate from the real one; if Safari's data is cleared or the home-screen app removed, that kitchen is lost. While anonymous sign-ins are on, anyone who has the public app key could create throwaway accounts on the project; switch them off when testing ends.
+- Google sign-in (with merging of existing accounts and removal of passwords) is a later, separate step. Supabase can later attach a Google identity to an anonymous account, so prototype data could be kept.
 
 ### Testing
 
@@ -106,5 +117,5 @@ The owner picked 1.
 
 ## Decisions log
 
-- Owner: free Google AI key; translate automatically on save; mood reuses groups; test alone first on the live database.
+- Owner: free Google AI key (set as `GOOGLE_AI_API_KEY`); translate automatically on save; mood reuses groups; test alone first on the live database; only link and photo to add a recipe; no sign-in in the prototype.
 - Builder's calls: on-device ticks for the shopping list; servings stepper doesn't change the saved recipe; three dinner questions (time, mood/group, ingredients); accept the translation quirks above until merge; `main` merged into `prototype` so `NOTES.md` is present.
