@@ -50,8 +50,9 @@ export async function saveRecipe(
   id?: string,
 ): Promise<string> {
   let recipeId = id
+  // every save starts the translation afresh (the app re-translates right after)
   if (id) {
-    check(await supabase.from('recipes').update(draft).eq('id', id))
+    check(await supabase.from('recipes').update({ ...draft, translations: {} }).eq('id', id))
   } else {
     const row = check(
       await supabase.from('recipes').insert({ ...draft, household_id: householdId }).select('id').single(),
@@ -143,6 +144,16 @@ export async function imageUrl(path: string): Promise<string | null> {
   if (!data) return null
   urlCache.set(path, { url: data.signedUrl, expires: Date.now() + 60 * 60 * 23 * 1000 })
   return data.signedUrl
+}
+
+/** Ask the server to translate a saved recipe into the other language and store it. */
+export async function requestTranslation(recipeId: string): Promise<void> {
+  const { error } = await supabase.functions.invoke('import-recipe', { body: { action: 'translate', recipeId } })
+  if (error) {
+    const ctx = (error as { context?: Response }).context
+    const detail = ctx ? await ctx.json().catch(() => null) : null
+    throw new Error(detail?.error ?? error.message)
+  }
 }
 
 export interface ImportDraft {

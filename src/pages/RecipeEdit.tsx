@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useApp } from '../lib/session'
-import { saveRecipe, uploadRecipeImage, type ImportDraft } from '../lib/api'
+import { requestTranslation, saveRecipe, uploadRecipeImage, type ImportDraft } from '../lib/api'
+import { startTranslation } from '../lib/translation'
 import { ingredientsToText, parseIngredientLine, parseIngredients } from '../lib/ingredients'
 import type { Lang } from '../lib/types'
 import { CUISINES, isCuisine, type Cuisine } from '../lib/cuisine'
@@ -89,6 +90,8 @@ export default function RecipeEdit() {
         id,
       )
       await refresh()
+      // translate in the background; the recipe page shows how it's going
+      startTranslation(savedId, () => requestTranslation(savedId), () => void refresh())
       nav(`/recipe/${savedId}`, { replace: true })
     } catch (e) {
       setErr((e as Error).message)
