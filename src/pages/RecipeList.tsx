@@ -2,10 +2,8 @@ import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useApp } from '../lib/session'
 import RecipeImage from '../components/RecipeImage'
+import { normalize } from '../lib/text'
 
-function norm(s: string) {
-  return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l')
-}
 
 export default function RecipeList() {
   const { recipes, groups } = useApp()
@@ -14,11 +12,11 @@ export default function RecipeList() {
   const [q, setQ] = useState('')
 
   const shown = useMemo(() => {
-    const nq = norm(q.trim())
+    const nq = normalize(q.trim())
     return recipes.filter((r) => {
       if (groupId && !r.recipe_group_items?.some((g) => g.group_id === groupId)) return false
       if (!nq) return true
-      const hay = norm(
+      const hay = normalize(
         [r.title, r.description ?? '', ...r.ingredients.map((i) => i.name), r.translations?.en?.title ?? '', r.translations?.pl?.title ?? ''].join(' '),
       )
       return hay.includes(nq)

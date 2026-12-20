@@ -8,6 +8,7 @@ import Groups from './pages/Groups'
 import Settings from './pages/Settings'
 import Import from './pages/Import'
 import ShoppingList from './pages/ShoppingList'
+import Dinner from './pages/Dinner'
 
 function TabBar() {
   return (
@@ -17,6 +18,9 @@ function TabBar() {
       </NavLink>
       <NavLink to="/add">
         <span aria-hidden>➕</span>Add
+      </NavLink>
+      <NavLink to="/dinner">
+        <span aria-hidden>🎲</span>Dinner
       </NavLink>
       <NavLink to="/groups">
         <span aria-hidden>🗂️</span>Groups
@@ -59,6 +63,7 @@ function Shell() {
         <Route path="/recipe/:id" element={<RecipeView />} />
         <Route path="/recipe/:id/edit" element={<RecipeEdit />} />
         <Route path="/recipe/:id/shopping" element={<ShoppingList />} />
+        <Route path="/dinner" element={<Dinner />} />
         <Route path="/groups" element={<Groups />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="*" element={<Navigate to="/" replace />} />
