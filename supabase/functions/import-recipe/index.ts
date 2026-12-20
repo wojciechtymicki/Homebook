@@ -5,6 +5,7 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.120.1'
 import { AiError, getProvider } from '../_shared/ai.ts'
 import { cuisineFromText, type Cuisine } from '../_shared/cuisines.ts'
+import { fromRecipeFields } from '../_shared/pagefields.ts'
 import { RecipeReadError, type Ingredient, type Lang } from '../_shared/recipe.ts'
 
 const cors = {
@@ -233,7 +234,8 @@ Deno.serve(async (req) => {
       const htmlLang = html.match(/<html[^>]*\blang=["']?([a-zA-Z-]+)/i)?.[1] ?? null
       const ogImage = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i)?.[1] ?? null
 
-      const ld = fromJsonLd(html)
+      // no-AI readers first: schema.org data, then Drupal recipe fields (kwestiasmaku.com)
+      const ld = fromJsonLd(html) ?? fromRecipeFields(html)
       let draft: Draft
       let imageUrl: string | null
       if (ld) {

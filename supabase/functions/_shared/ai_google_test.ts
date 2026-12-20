@@ -152,3 +152,30 @@ Deno.test('googleProvider translates and keeps amounts', async () => {
   )
   assertEquals(res.translation.ingredients[0], { qty: 2, unit: null, name: 'eggs', note: null })
 })
+
+const draftJson = JSON.stringify({
+  found: true, title: 'Placki', description: null, servings: 2, prep_minutes: null, cook_minutes: null,
+  ingredients: ['1 jajko'], steps: ['Smażyć.'], language: 'pl', cuisine: 'polish',
+})
+
+Deno.test('googleProvider retries once when Google is overloaded', async () => {
+  let calls = 0
+  const flaky = (async () => {
+    calls += 1
+    return calls === 1
+      ? new Response('{"error":{"code":503,"message":"The model is overloaded."}}', { status: 503 })
+      : new Response(JSON.stringify(ok([draftJson])), { status: 200 })
+  }) as typeof fetch
+  const r = await googleProvider('k', 'gemini-3.6-flash', flaky, 1000, 1).extractRecipe({ kind: 'page', url: 'https://x', text: 'x' })
+  assertEquals(r.title, 'Placki')
+  assertEquals(calls, 2)
+})
+
+Deno.test('a repeated Google failure names its code', async () => {
+  const down = (async () => new Response('{"error":{"code":503}}', { status: 503 })) as typeof fetch
+  await assertRejects(
+    () => googleProvider('k', 'gemini-3.6-flash', down, 1000, 1).extractRecipe({ kind: 'page', url: 'https://x', text: 'x' }),
+    AiError,
+    'The AI service had a problem (Google 503). Try again in a moment.',
+  )
+})

@@ -47,7 +47,9 @@ export function readGoogleResponse(status: number, json: unknown): string {
   }
   if (status === 401 || status === 403) throw new AiError('auth')
   if (status === 400 && /api key/i.test(body.error?.message ?? '')) throw new AiError('auth')
-  if (status < 200 || status >= 300) throw new AiError('service')
+  if (status < 200 || status >= 300) {
+    throw new AiError('service', `The AI service had a problem (Google ${status}). Try again in a moment.`)
+  }
   if (body.promptFeedback?.blockReason) throw new AiError('blocked')
   const candidate = body.candidates?.[0]
   const finish = candidate?.finishReason ?? 'STOP'
@@ -70,8 +72,9 @@ export function googleProvider(
   model: string,
   fetchFn: typeof fetch = fetch,
   timeoutMs = TIMEOUT_MS,
+  retryDelayMs = 2000,
 ): AiProvider {
-  async function ask(parts: GooglePart[], schema: object): Promise<unknown> {
+  async function call(parts: GooglePart[], schema: object): Promise<{ status: number; json: unknown }> {
     let res: Response
     try {
       res = await fetchFn(`${BASE}/${model}:generateContent`, {
@@ -85,7 +88,17 @@ export function googleProvider(
     }
     const json = await res.json().catch(() => null)
     if (!res.ok) console.error('Google AI error', res.status, JSON.stringify(json))
-    return parseModelJson(readGoogleResponse(res.status, json))
+    return { status: res.status, json }
+  }
+
+  async function ask(parts: GooglePart[], schema: object): Promise<unknown> {
+    let { status, json } = await call(parts, schema)
+    // the free tier often answers "overloaded" (503) or 500 for a moment: try once more
+    if (status === 503 || status === 500) {
+      await new Promise((r) => setTimeout(r, retryDelayMs))
+      ;({ status, json } = await call(parts, schema))
+    }
+    return parseModelJson(readGoogleResponse(status, json))
   }
 
   return {
