@@ -1,0 +1,1239 @@
+{
+ "version": 1,
+ "app": {
+  "name": "Home Hub",
+  "stack": "React 19 + Vite + react-router 7, Supabase",
+  "adapter": "src/board/"
+ },
+ "config": {
+  "frameWidth": 402,
+  "minFrameHeight": 874,
+  "boardParam": "board"
+ },
+ "entry": "recipes--default",
+ "sections": [
+  {
+   "id": "start",
+   "label": "App start"
+  },
+  {
+   "id": "recipes",
+   "label": "Recipes"
+  },
+  {
+   "id": "add",
+   "label": "Add a recipe"
+  },
+  {
+   "id": "dinner",
+   "label": "What's for dinner?"
+  },
+  {
+   "id": "organize",
+   "label": "Groups & settings"
+  },
+  {
+   "id": "unrouted",
+   "label": "Built but not routed (prototype)"
+  }
+ ],
+ "frames": [
+  {
+   "id": "start--loading",
+   "screen": "App start",
+   "state": "Loading",
+   "section": "start",
+   "route": "/",
+   "scenario": "loading",
+   "source": "src/App.tsx"
+  },
+  {
+   "id": "start--error",
+   "screen": "App start",
+   "state": "Couldn't start",
+   "section": "start",
+   "route": "/",
+   "scenario": "start-error",
+   "source": "src/App.tsx"
+  },
+  {
+   "id": "start--unconfigured",
+   "screen": "App start",
+   "state": "Not configured",
+   "section": "start",
+   "route": "/",
+   "scenario": "unconfigured",
+   "source": "src/App.tsx"
+  },
+  {
+   "id": "recipes--default",
+   "screen": "Recipes",
+   "state": "Default",
+   "section": "recipes",
+   "route": "/",
+   "scenario": "default",
+   "key": true,
+   "source": "src/pages/RecipeList.tsx"
+  },
+  {
+   "id": "recipes--filtered",
+   "screen": "Recipes",
+   "state": "Filtered by group",
+   "section": "recipes",
+   "route": "/",
+   "scenario": "default",
+   "setup": [
+    {
+     "click": "button \"Soups\""
+    }
+   ],
+   "source": "src/pages/RecipeList.tsx"
+  },
+  {
+   "id": "recipes--no-match",
+   "screen": "Recipes",
+   "state": "Search, no match",
+   "section": "recipes",
+   "route": "/",
+   "scenario": "default",
+   "setup": [
+    {
+     "fill": "searchbox",
+     "value": "lasagne"
+    }
+   ],
+   "source": "src/pages/RecipeList.tsx"
+  },
+  {
+   "id": "recipes--empty",
+   "screen": "Recipes",
+   "state": "Empty",
+   "section": "recipes",
+   "route": "/",
+   "scenario": "empty",
+   "source": "src/pages/RecipeList.tsx"
+  },
+  {
+   "id": "recipe--default",
+   "screen": "Recipe",
+   "state": "Default (PL)",
+   "section": "recipes",
+   "route": "/recipe/r-zurek",
+   "scenario": "default",
+   "key": true,
+   "source": "src/pages/RecipeView.tsx"
+  },
+  {
+   "id": "recipe--english",
+   "screen": "Recipe",
+   "state": "Translated (EN)",
+   "section": "recipes",
+   "route": "/recipe/r-zurek",
+   "scenario": "default",
+   "setup": [
+    {
+     "click": "button \"EN\""
+    }
+   ],
+   "source": "src/pages/RecipeView.tsx"
+  },
+  {
+   "id": "recipe--untranslated",
+   "screen": "Recipe",
+   "state": "No translation yet",
+   "section": "recipes",
+   "route": "/recipe/r-aglio",
+   "scenario": "default",
+   "setup": [
+    {
+     "click": "button \"PL\""
+    }
+   ],
+   "source": "src/pages/RecipeView.tsx",
+   "inherit": false
+  },
+  {
+   "id": "recipe--translating",
+   "screen": "Recipe",
+   "state": "Translating",
+   "section": "recipes",
+   "route": "/recipe/r-aglio",
+   "scenario": "translate-busy",
+   "setup": [
+    {
+     "click": "button \"PL\""
+    },
+    {
+     "click": "button \"Translate\""
+    }
+   ],
+   "source": "src/pages/RecipeView.tsx",
+   "inherit": false
+  },
+  {
+   "id": "recipe--translate-failed",
+   "screen": "Recipe",
+   "state": "Translation failed",
+   "section": "recipes",
+   "route": "/recipe/r-aglio",
+   "scenario": "translate-error",
+   "setup": [
+    {
+     "click": "button \"PL\""
+    },
+    {
+     "click": "button \"Translate\""
+    }
+   ],
+   "source": "src/pages/RecipeView.tsx",
+   "inherit": false
+  },
+  {
+   "id": "recipe--not-found",
+   "screen": "Recipe",
+   "state": "Not found",
+   "section": "recipes",
+   "route": "/recipe/missing",
+   "scenario": "default",
+   "source": "src/pages/RecipeView.tsx",
+   "inherit": false
+  },
+  {
+   "id": "editor--edit",
+   "screen": "Recipe editor",
+   "state": "Edit",
+   "section": "recipes",
+   "route": "/recipe/r-zurek/edit",
+   "scenario": "default",
+   "key": true,
+   "source": "src/pages/RecipeEdit.tsx"
+  },
+  {
+   "id": "editor--title-missing",
+   "screen": "Recipe editor",
+   "state": "Validation: title empty",
+   "section": "recipes",
+   "route": "/recipe/r-zurek/edit",
+   "scenario": "default",
+   "setup": [
+    {
+     "fill": "textbox \"Title\"",
+     "value": ""
+    },
+    {
+     "validate": "textbox \"Title\""
+    }
+   ],
+   "source": "src/pages/RecipeEdit.tsx"
+  },
+  {
+   "id": "editor--saving",
+   "screen": "Recipe editor",
+   "state": "Saving",
+   "section": "recipes",
+   "route": "/recipe/r-zurek/edit",
+   "scenario": "save-busy",
+   "setup": [
+    {
+     "click": "button \"Save recipe\""
+    }
+   ],
+   "source": "src/pages/RecipeEdit.tsx"
+  },
+  {
+   "id": "editor--save-error",
+   "screen": "Recipe editor",
+   "state": "Save failed",
+   "section": "recipes",
+   "route": "/recipe/r-zurek/edit",
+   "scenario": "save-error",
+   "setup": [
+    {
+     "click": "button \"Save recipe\""
+    }
+   ],
+   "source": "src/pages/RecipeEdit.tsx"
+  },
+  {
+   "id": "editor--import-link",
+   "screen": "Recipe editor",
+   "state": "Check the import (link)",
+   "section": "recipes",
+   "route": "/add",
+   "scenario": "default",
+   "setup": [
+    {
+     "fill": "textbox \"https://\"",
+     "value": "https://www.przepisy.pl/przepis/chlodnik-litewski"
+    },
+    {
+     "submit": "textbox \"https://\""
+    },
+    {
+     "waitFor": "heading \"Check the import\""
+    }
+   ],
+   "source": "src/pages/RecipeEdit.tsx"
+  },
+  {
+   "id": "editor--import-ai",
+   "screen": "Recipe editor",
+   "state": "Check the import (AI)",
+   "section": "recipes",
+   "route": "/add",
+   "scenario": "import-ai",
+   "setup": [
+    {
+     "fill": "textbox \"https://\"",
+     "value": "https://example.com/handwritten-card"
+    },
+    {
+     "submit": "textbox \"https://\""
+    },
+    {
+     "waitFor": "heading \"Check the import\""
+    }
+   ],
+   "source": "src/pages/RecipeEdit.tsx",
+   "notes": "In the app this state comes from a photo; the board reaches it through a link import that returns an AI draft."
+  },
+  {
+   "id": "shopping--default",
+   "screen": "Shopping list",
+   "state": "Default",
+   "section": "recipes",
+   "route": "/recipe/r-zurek/shopping?servings=4",
+   "scenario": "default",
+   "key": true,
+   "source": "src/pages/ShoppingList.tsx"
+  },
+  {
+   "id": "shopping--ticked",
+   "screen": "Shopping list",
+   "state": "Some ticked",
+   "section": "recipes",
+   "route": "/recipe/r-zurek/shopping?servings=4",
+   "scenario": "default",
+   "setup": [
+    {
+     "click": "checkbox [0]"
+    },
+    {
+     "click": "checkbox [2]"
+    }
+   ],
+   "source": "src/pages/ShoppingList.tsx"
+  },
+  {
+   "id": "add--default",
+   "screen": "Add",
+   "state": "Default",
+   "section": "add",
+   "route": "/add",
+   "scenario": "default",
+   "key": true,
+   "source": "src/pages/Import.tsx"
+  },
+  {
+   "id": "add--empty",
+   "screen": "Add",
+   "state": "Validation: link empty",
+   "section": "add",
+   "route": "/add",
+   "scenario": "default",
+   "setup": [
+    {
+     "validate": "textbox \"https://\""
+    }
+   ],
+   "source": "src/pages/Import.tsx"
+  },
+  {
+   "id": "add--not-a-url",
+   "screen": "Add",
+   "state": "Validation: not a link",
+   "section": "add",
+   "route": "/add",
+   "scenario": "default",
+   "setup": [
+    {
+     "fill": "textbox \"https://\"",
+     "value": "chlodnik"
+    },
+    {
+     "validate": "textbox \"https://\""
+    }
+   ],
+   "source": "src/pages/Import.tsx"
+  },
+  {
+   "id": "add--busy",
+   "screen": "Add",
+   "state": "Reading the page",
+   "section": "add",
+   "route": "/add",
+   "scenario": "import-busy",
+   "setup": [
+    {
+     "fill": "textbox \"https://\"",
+     "value": "https://www.przepisy.pl/przepis/chlodnik-litewski"
+    },
+    {
+     "submit": "textbox \"https://\""
+    }
+   ],
+   "source": "src/pages/Import.tsx"
+  },
+  {
+   "id": "add--error",
+   "screen": "Add",
+   "state": "Import failed",
+   "section": "add",
+   "route": "/add",
+   "scenario": "import-error",
+   "setup": [
+    {
+     "fill": "textbox \"https://\"",
+     "value": "https://example.com/about"
+    },
+    {
+     "submit": "textbox \"https://\""
+    }
+   ],
+   "source": "src/pages/Import.tsx"
+  },
+  {
+   "id": "roulette--default",
+   "screen": "Dinner · Roulette",
+   "state": "Ready",
+   "section": "dinner",
+   "route": "/dinner",
+   "scenario": "default",
+   "key": true,
+   "source": "src/components/Roulette.tsx"
+  },
+  {
+   "id": "roulette--winner",
+   "screen": "Dinner · Roulette",
+   "state": "Winner",
+   "section": "dinner",
+   "route": "/dinner",
+   "scenario": "default",
+   "setup": [
+    {
+     "click": "button \"Spin\""
+    },
+    {
+     "wait": 3400
+    }
+   ],
+   "source": "src/components/Roulette.tsx"
+  },
+  {
+   "id": "roulette--no-match",
+   "screen": "Dinner · Roulette",
+   "state": "Filters match nothing",
+   "section": "dinner",
+   "route": "/dinner",
+   "scenario": "default",
+   "setup": [
+    {
+     "click": "button \"Desserts\""
+    },
+    {
+     "click": "button \"Italian\""
+    }
+   ],
+   "source": "src/components/Roulette.tsx"
+  },
+  {
+   "id": "roulette--single",
+   "screen": "Dinner · Roulette",
+   "state": "Only one recipe",
+   "section": "dinner",
+   "route": "/dinner",
+   "scenario": "single",
+   "source": "src/components/Roulette.tsx"
+  },
+  {
+   "id": "roulette--empty",
+   "screen": "Dinner · Roulette",
+   "state": "No recipes",
+   "section": "dinner",
+   "route": "/dinner",
+   "scenario": "empty",
+   "source": "src/components/Roulette.tsx"
+  },
+  {
+   "id": "quiz--time",
+   "screen": "Dinner · Help me choose",
+   "state": "1 · Time",
+   "section": "dinner",
+   "route": "/dinner",
+   "scenario": "default",
+   "setup": [
+    {
+     "click": "tab \"Help me choose\""
+    }
+   ],
+   "source": "src/components/DinnerQuiz.tsx"
+  },
+  {
+   "id": "quiz--cuisine",
+   "screen": "Dinner · Help me choose",
+   "state": "2 · Cuisine",
+   "section": "dinner",
+   "route": "/dinner",
+   "scenario": "default",
+   "setup": [
+    {
+     "click": "tab \"Help me choose\""
+    },
+    {
+     "click": "button \"30 minutes\""
+    }
+   ],
+   "source": "src/components/DinnerQuiz.tsx"
+  },
+  {
+   "id": "quiz--meal",
+   "screen": "Dinner · Help me choose",
+   "state": "3 · Kind of meal",
+   "section": "dinner",
+   "route": "/dinner",
+   "scenario": "default",
+   "setup": [
+    {
+     "click": "tab \"Help me choose\""
+    },
+    {
+     "click": "button \"30 minutes\""
+    },
+    {
+     "click": "button \"Any\""
+    }
+   ],
+   "source": "src/components/DinnerQuiz.tsx"
+  },
+  {
+   "id": "quiz--effort",
+   "screen": "Dinner · Help me choose",
+   "state": "4 · Effort",
+   "section": "dinner",
+   "route": "/dinner",
+   "scenario": "default",
+   "setup": [
+    {
+     "click": "tab \"Help me choose\""
+    },
+    {
+     "click": "button \"30 minutes\""
+    },
+    {
+     "click": "button \"Any\""
+    },
+    {
+     "click": "button \"Any\""
+    }
+   ],
+   "source": "src/components/DinnerQuiz.tsx"
+  },
+  {
+   "id": "quiz--use-up",
+   "screen": "Dinner · Help me choose",
+   "state": "5 · Use up",
+   "section": "dinner",
+   "route": "/dinner",
+   "scenario": "default",
+   "setup": [
+    {
+     "click": "tab \"Help me choose\""
+    },
+    {
+     "click": "button \"30 minutes\""
+    },
+    {
+     "click": "button \"Any\""
+    },
+    {
+     "click": "button \"Any\""
+    },
+    {
+     "click": "button \"Quick and easy\""
+    }
+   ],
+   "source": "src/components/DinnerQuiz.tsx"
+  },
+  {
+   "id": "quiz--avoid",
+   "screen": "Dinner · Help me choose",
+   "state": "6 · Avoid",
+   "section": "dinner",
+   "route": "/dinner",
+   "scenario": "default",
+   "setup": [
+    {
+     "click": "tab \"Help me choose\""
+    },
+    {
+     "click": "button \"30 minutes\""
+    },
+    {
+     "click": "button \"Any\""
+    },
+    {
+     "click": "button \"Any\""
+    },
+    {
+     "click": "button \"Quick and easy\""
+    },
+    {
+     "click": "button \"Next\""
+    }
+   ],
+   "source": "src/components/DinnerQuiz.tsx"
+  },
+  {
+   "id": "quiz--ideas",
+   "screen": "Dinner · Help me choose",
+   "state": "Ideas",
+   "section": "dinner",
+   "route": "/dinner",
+   "scenario": "default",
+   "setup": [
+    {
+     "click": "tab \"Help me choose\""
+    },
+    {
+     "click": "button \"30 minutes\""
+    },
+    {
+     "click": "button \"Any\""
+    },
+    {
+     "click": "button \"Any\""
+    },
+    {
+     "click": "button \"Quick and easy\""
+    },
+    {
+     "click": "button \"Next\""
+    },
+    {
+     "click": "button \"Show ideas\""
+    }
+   ],
+   "source": "src/components/DinnerQuiz.tsx"
+  },
+  {
+   "id": "groups--default",
+   "screen": "Groups",
+   "state": "Default",
+   "section": "organize",
+   "route": "/groups",
+   "scenario": "default",
+   "key": true,
+   "source": "src/pages/Groups.tsx",
+   "notes": "Rename and Delete open native prompt()/confirm() dialogs, which the board cannot show."
+  },
+  {
+   "id": "groups--empty",
+   "screen": "Groups",
+   "state": "Empty",
+   "section": "organize",
+   "route": "/groups",
+   "scenario": "empty",
+   "source": "src/pages/Groups.tsx"
+  },
+  {
+   "id": "groups--error",
+   "screen": "Groups",
+   "state": "Add failed",
+   "section": "organize",
+   "route": "/groups",
+   "scenario": "groups-error",
+   "setup": [
+    {
+     "fill": "textbox \"New group\"",
+     "value": "Soups"
+    },
+    {
+     "click": "button \"Add\""
+    }
+   ],
+   "source": "src/pages/Groups.tsx",
+   "notes": "Adding with an empty name does nothing and shows no message."
+  },
+  {
+   "id": "settings--default",
+   "screen": "Home",
+   "state": "Default",
+   "section": "organize",
+   "route": "/settings",
+   "scenario": "default",
+   "source": "src/pages/Settings.tsx"
+  },
+  {
+   "id": "login--signin",
+   "screen": "Sign in",
+   "state": "Sign in",
+   "section": "unrouted",
+   "route": "/?screen=login",
+   "scenario": "default",
+   "source": "src/pages/Login.tsx",
+   "notes": "Not routed in the prototype: App.tsx starts an anonymous session instead."
+  },
+  {
+   "id": "login--signup",
+   "screen": "Sign in",
+   "state": "Create account",
+   "section": "unrouted",
+   "route": "/?screen=login",
+   "scenario": "default",
+   "setup": [
+    {
+     "click": "button \"New here? Create an account\""
+    }
+   ],
+   "source": "src/pages/Login.tsx"
+  },
+  {
+   "id": "login--empty",
+   "screen": "Sign in",
+   "state": "Validation: email empty",
+   "section": "unrouted",
+   "route": "/?screen=login",
+   "scenario": "default",
+   "setup": [
+    {
+     "validate": "textbox \"Email\""
+    }
+   ],
+   "source": "src/pages/Login.tsx"
+  },
+  {
+   "id": "login--error",
+   "screen": "Sign in",
+   "state": "Wrong password",
+   "section": "unrouted",
+   "route": "/?screen=login",
+   "scenario": "login-error",
+   "setup": [
+    {
+     "fill": "textbox \"Email\"",
+     "value": "ola@example.com"
+    },
+    {
+     "fill": "textbox \"Password\"",
+     "value": "wrongpass"
+    },
+    {
+     "submit": "button \"Sign in\""
+    }
+   ],
+   "source": "src/pages/Login.tsx"
+  },
+  {
+   "id": "login--check-email",
+   "screen": "Sign in",
+   "state": "Check your email",
+   "section": "unrouted",
+   "route": "/?screen=login",
+   "scenario": "signup-confirm",
+   "setup": [
+    {
+     "click": "button \"New here? Create an account\""
+    },
+    {
+     "fill": "textbox \"Email\"",
+     "value": "ola@example.com"
+    },
+    {
+     "fill": "textbox \"Password\"",
+     "value": "secret123"
+    },
+    {
+     "submit": "button \"Create account\""
+    }
+   ],
+   "source": "src/pages/Login.tsx"
+  },
+  {
+   "id": "setup--default",
+   "screen": "Kitchen setup",
+   "state": "Default",
+   "section": "unrouted",
+   "route": "/?screen=setup",
+   "scenario": "default",
+   "source": "src/pages/Setup.tsx",
+   "notes": "Not routed in the prototype: every device gets its own kitchen automatically."
+  },
+  {
+   "id": "setup--code-missing",
+   "screen": "Kitchen setup",
+   "state": "Validation: code empty",
+   "section": "unrouted",
+   "route": "/?screen=setup",
+   "scenario": "default",
+   "setup": [
+    {
+     "validate": "textbox \"Invite code\""
+    }
+   ],
+   "source": "src/pages/Setup.tsx"
+  },
+  {
+   "id": "setup--error",
+   "screen": "Kitchen setup",
+   "state": "Wrong code",
+   "section": "unrouted",
+   "route": "/?screen=setup",
+   "scenario": "setup-error",
+   "setup": [
+    {
+     "fill": "textbox \"Invite code\"",
+     "value": "ABC123"
+    },
+    {
+     "submit": "textbox \"Invite code\""
+    }
+   ],
+   "source": "src/pages/Setup.tsx"
+  }
+ ],
+ "edges": [
+  {
+   "from": "start--error",
+   "trigger": "button \"Retry\"",
+   "to": "start--loading",
+   "label": "Retry",
+   "kind": "navigate"
+  },
+  {
+   "from": "recipes--default",
+   "trigger": "link \"Żurek\"",
+   "to": "recipe--default",
+   "label": "Open recipe",
+   "kind": "navigate"
+  },
+  {
+   "from": "recipes--default",
+   "trigger": "link \"Add\"",
+   "to": "add--default",
+   "label": "Add",
+   "kind": "navigate"
+  },
+  {
+   "from": "recipes--default",
+   "trigger": "button \"Soups\"",
+   "to": "recipes--filtered",
+   "label": "Filter by group",
+   "kind": "navigate"
+  },
+  {
+   "from": "recipes--filtered",
+   "trigger": "button \"All\"",
+   "to": "recipes--default",
+   "label": "Clear filter",
+   "kind": "back"
+  },
+  {
+   "from": "recipes--empty",
+   "trigger": "link \"Add a recipe\"",
+   "to": "add--default",
+   "label": "Add a recipe",
+   "kind": "navigate"
+  },
+  {
+   "from": "recipe--default",
+   "trigger": "button \"Back\"",
+   "to": "recipes--default",
+   "label": "Back",
+   "kind": "back"
+  },
+  {
+   "from": "recipe--default",
+   "trigger": "link \"Edit\"",
+   "to": "editor--edit",
+   "label": "Edit",
+   "kind": "navigate"
+  },
+  {
+   "from": "recipe--default",
+   "trigger": "link \"Shopping list\"",
+   "to": "shopping--default",
+   "label": "Shopping list",
+   "kind": "navigate"
+  },
+  {
+   "from": "recipe--default",
+   "trigger": "button \"EN\"",
+   "to": "recipe--english",
+   "label": "Show English",
+   "kind": "navigate"
+  },
+  {
+   "from": "recipe--default",
+   "trigger": "button \"Delete recipe\"",
+   "to": "recipes--default",
+   "label": "Delete (after confirm)",
+   "kind": "submit-success"
+  },
+  {
+   "from": "recipe--english",
+   "trigger": "button \"PL\"",
+   "to": "recipe--default",
+   "label": "Show Polish",
+   "kind": "back"
+  },
+  {
+   "from": "recipe--untranslated",
+   "trigger": "button \"Translate\"",
+   "to": "recipe--translating",
+   "label": "Translate",
+   "kind": "navigate"
+  },
+  {
+   "from": "recipe--untranslated",
+   "trigger": "button \"Translate\"",
+   "to": "recipe--translate-failed",
+   "label": "Translation fails",
+   "kind": "validation-fail"
+  },
+  {
+   "from": "recipe--translate-failed",
+   "trigger": "button \"Try again\"",
+   "to": "recipe--translating",
+   "label": "Try again",
+   "kind": "navigate"
+  },
+  {
+   "from": "recipe--not-found",
+   "trigger": "link \"Back\"",
+   "to": "recipes--default",
+   "label": "Back",
+   "kind": "back"
+  },
+  {
+   "from": "editor--edit",
+   "trigger": "button \"Cancel\"",
+   "to": "recipe--default",
+   "label": "Cancel",
+   "kind": "back"
+  },
+  {
+   "from": "editor--edit",
+   "trigger": "button \"Save recipe\"",
+   "to": "recipe--default",
+   "label": "Save · valid",
+   "kind": "submit-success"
+  },
+  {
+   "from": "editor--edit",
+   "trigger": "button \"Save recipe\"",
+   "to": "editor--title-missing",
+   "label": "Save · title empty",
+   "kind": "validation-fail"
+  },
+  {
+   "from": "editor--edit",
+   "trigger": "button \"Save recipe\"",
+   "to": "editor--saving",
+   "label": "Saving…",
+   "kind": "navigate"
+  },
+  {
+   "from": "editor--saving",
+   "trigger": "button \"Saving…\"",
+   "to": "editor--save-error",
+   "label": "Save fails",
+   "kind": "validation-fail"
+  },
+  {
+   "from": "editor--import-link",
+   "trigger": "button \"Save recipe\"",
+   "to": "recipe--default",
+   "label": "Save new recipe",
+   "kind": "submit-success"
+  },
+  {
+   "from": "editor--import-link",
+   "trigger": "button \"Cancel\"",
+   "to": "add--default",
+   "label": "Cancel",
+   "kind": "back"
+  },
+  {
+   "from": "editor--import-ai",
+   "trigger": "button \"Save recipe\"",
+   "to": "recipe--default",
+   "label": "Save new recipe",
+   "kind": "submit-success"
+  },
+  {
+   "from": "editor--import-ai",
+   "trigger": "button \"Cancel\"",
+   "to": "add--default",
+   "label": "Cancel",
+   "kind": "back"
+  },
+  {
+   "from": "shopping--default",
+   "trigger": "button \"Back\"",
+   "to": "recipe--default",
+   "label": "Back",
+   "kind": "back"
+  },
+  {
+   "from": "add--default",
+   "trigger": "button \"Import\"",
+   "to": "add--busy",
+   "label": "Import link",
+   "kind": "submit-success"
+  },
+  {
+   "from": "add--default",
+   "trigger": "button \"Import\"",
+   "to": "add--empty",
+   "label": "Import · empty",
+   "kind": "validation-fail"
+  },
+  {
+   "from": "add--default",
+   "trigger": "button \"Import\"",
+   "to": "add--not-a-url",
+   "label": "Import · not a link",
+   "kind": "validation-fail"
+  },
+  {
+   "from": "add--default",
+   "trigger": "label \"Take or choose photos\"",
+   "to": "editor--import-ai",
+   "label": "Photo read by AI",
+   "kind": "submit-success"
+  },
+  {
+   "from": "add--busy",
+   "trigger": ".notice.busy",
+   "to": "editor--import-link",
+   "label": "Draft ready",
+   "kind": "submit-success"
+  },
+  {
+   "from": "add--busy",
+   "trigger": ".notice.busy",
+   "to": "add--error",
+   "label": "No recipe found",
+   "kind": "validation-fail"
+  },
+  {
+   "from": "roulette--default",
+   "trigger": "button \"Spin\"",
+   "to": "roulette--winner",
+   "label": "Spin",
+   "kind": "navigate"
+  },
+  {
+   "from": "roulette--default",
+   "trigger": "tab \"Help me choose\"",
+   "to": "quiz--time",
+   "label": "Help me choose",
+   "kind": "navigate"
+  },
+  {
+   "from": "roulette--winner",
+   "trigger": "link \"Open recipe\"",
+   "to": "recipe--default",
+   "label": "Open recipe",
+   "kind": "navigate"
+  },
+  {
+   "from": "roulette--single",
+   "trigger": "link \"Open recipe\"",
+   "to": "recipe--default",
+   "label": "Open recipe",
+   "kind": "navigate"
+  },
+  {
+   "from": "quiz--time",
+   "trigger": "button \"30 minutes\"",
+   "to": "quiz--cuisine",
+   "label": "Pick a time",
+   "kind": "navigate"
+  },
+  {
+   "from": "quiz--time",
+   "trigger": "tab \"Roulette\"",
+   "to": "roulette--default",
+   "label": "Roulette",
+   "kind": "back"
+  },
+  {
+   "from": "quiz--cuisine",
+   "trigger": "button \"Any\"",
+   "to": "quiz--meal",
+   "label": "Pick a cuisine",
+   "kind": "navigate"
+  },
+  {
+   "from": "quiz--meal",
+   "trigger": "button \"Any\"",
+   "to": "quiz--effort",
+   "label": "Pick a meal",
+   "kind": "navigate"
+  },
+  {
+   "from": "quiz--effort",
+   "trigger": "button \"Quick and easy\"",
+   "to": "quiz--use-up",
+   "label": "Pick effort",
+   "kind": "navigate"
+  },
+  {
+   "from": "quiz--use-up",
+   "trigger": "button \"Next\"",
+   "to": "quiz--avoid",
+   "label": "Next",
+   "kind": "navigate"
+  },
+  {
+   "from": "quiz--avoid",
+   "trigger": "button \"Show ideas\"",
+   "to": "quiz--ideas",
+   "label": "Show ideas",
+   "kind": "submit-success"
+  },
+  {
+   "from": "quiz--ideas",
+   "trigger": "link \"Open\"",
+   "to": "recipe--default",
+   "label": "Open an idea",
+   "kind": "navigate"
+  },
+  {
+   "from": "quiz--ideas",
+   "trigger": "button \"Start over\"",
+   "to": "quiz--time",
+   "label": "Start over",
+   "kind": "back"
+  },
+  {
+   "from": "groups--default",
+   "trigger": "link \"Soups\"",
+   "to": "recipes--filtered",
+   "label": "Show group",
+   "kind": "navigate"
+  },
+  {
+   "from": "groups--default",
+   "trigger": "button \"Add\"",
+   "to": "groups--error",
+   "label": "Add · server error",
+   "kind": "validation-fail"
+  },
+  {
+   "from": "login--signin",
+   "trigger": "button \"New here? Create an account\"",
+   "to": "login--signup",
+   "label": "Create an account",
+   "kind": "navigate"
+  },
+  {
+   "from": "login--signin",
+   "trigger": "button \"Sign in\"",
+   "to": "recipes--default",
+   "label": "Sign in",
+   "kind": "submit-success"
+  },
+  {
+   "from": "login--signin",
+   "trigger": "button \"Sign in\"",
+   "to": "login--empty",
+   "label": "Sign in · empty",
+   "kind": "validation-fail"
+  },
+  {
+   "from": "login--signin",
+   "trigger": "button \"Sign in\"",
+   "to": "login--error",
+   "label": "Sign in · wrong password",
+   "kind": "validation-fail"
+  },
+  {
+   "from": "login--signup",
+   "trigger": "button \"Have an account? Sign in\"",
+   "to": "login--signin",
+   "label": "Have an account?",
+   "kind": "back"
+  },
+  {
+   "from": "login--signup",
+   "trigger": "button \"Create account\"",
+   "to": "login--check-email",
+   "label": "Create account",
+   "kind": "submit-success"
+  },
+  {
+   "from": "setup--default",
+   "trigger": "button \"Create\"",
+   "to": "recipes--default",
+   "label": "Create kitchen",
+   "kind": "submit-success"
+  },
+  {
+   "from": "setup--default",
+   "trigger": "button \"Join\"",
+   "to": "recipes--default",
+   "label": "Join · valid code",
+   "kind": "submit-success"
+  },
+  {
+   "from": "setup--default",
+   "trigger": "button \"Join\"",
+   "to": "setup--code-missing",
+   "label": "Join · code empty",
+   "kind": "validation-fail"
+  },
+  {
+   "from": "setup--default",
+   "trigger": "button \"Join\"",
+   "to": "setup--error",
+   "label": "Join · wrong code",
+   "kind": "validation-fail"
+  },
+  {
+   "from": "setup--default",
+   "trigger": "button \"Sign out\"",
+   "to": "login--signin",
+   "label": "Sign out",
+   "kind": "navigate"
+  }
+ ],
+ "globalEdges": [
+  {
+   "trigger": "nav.tabbar a[href=\"/\"]",
+   "to": "recipes--default",
+   "label": "Tab · Recipes"
+  },
+  {
+   "trigger": "nav.tabbar a[href=\"/add\"]",
+   "to": "add--default",
+   "label": "Tab · Add"
+  },
+  {
+   "trigger": "nav.tabbar a[href=\"/dinner\"]",
+   "to": "roulette--default",
+   "label": "Tab · Dinner"
+  },
+  {
+   "trigger": "nav.tabbar a[href=\"/groups\"]",
+   "to": "groups--default",
+   "label": "Tab · Groups"
+  },
+  {
+   "trigger": "nav.tabbar a[href=\"/settings\"]",
+   "to": "settings--default",
+   "label": "Tab · Home"
+  }
+ ]
+}

@@ -1,0 +1,1221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="screen-board-version" content="1.0.0" />
+<title>Screen board</title>
+<style>
+  :root {
+    --bg: #f1f1f3; --panel: #ffffff; --ink: #1d1d1f; --muted: #6e6e73; --line: #dcdce0;
+    --sel: #0d99ff; --nav: #0d99ff; --ok: #14ae5c; --fail: #f24822; --back: #8e8e93;
+    --ik: 1; --ikc: 1;
+    font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+    color: var(--ink); color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
+  button { font: inherit; cursor: pointer; }
+
+  .topbar { position: fixed; inset: 0 0 auto 0; height: 44px; z-index: 50; display: flex; align-items: center; gap: 12px;
+    padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .topbar .app { font-weight: 600; }
+  .tabs { display: flex; gap: 2px; background: #f1f1f3; border-radius: 8px; padding: 2px; }
+  .tabs button { border: 0; background: none; padding: 5px 12px; border-radius: 6px; color: var(--muted); }
+  .tabs button.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); font-weight: 600; }
+  .spacer { flex: 1; }
+  .status { color: var(--muted); font-variant-numeric: tabular-nums; display: flex; gap: 10px; align-items: center; }
+  .status .warn { color: var(--fail); font-weight: 600; cursor: pointer; }
+  .tb { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 4px 10px; }
+  .tb:hover { background: #f5f5f7; }
+
+  .tab { position: fixed; inset: 44px 0 0 0; }
+  /* inactive tabs stay laid out (frames keep loading and measuring behind the other tab), just invisible */
+  .tab.off { visibility: hidden; pointer-events: none; z-index: 0; }
+  .tab:not(.off) { z-index: 1; }
+
+  /* ---------- flow map ---------- */
+  #viewport { position: absolute; inset: 0; overflow: hidden; cursor: default;
+    background-image: radial-gradient(circle, #c7c7cc 1px, transparent 1px); background-size: 24px 24px; }
+  #viewport.panning, #shield { cursor: grabbing; }
+  #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+  #shield { position: absolute; inset: 0; z-index: 40; display: none; cursor: grab; }
+  #shield.on { display: block; }
+
+  .section-band { position: absolute; border-radius: calc(12px * var(--ik)); background: rgba(0,0,0,.025);
+    border: calc(1px * var(--ik)) dashed rgba(0,0,0,.12); pointer-events: none; }
+  .section-label { position: absolute; left: 0; bottom: 100%; margin-bottom: calc(8px * var(--ik)); white-space: nowrap;
+    font-size: calc(15px * var(--ik)); font-weight: 600; color: #3a3a3c; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+  .frame { position: absolute; }
+  .ftitle { position: absolute; left: 0; right: 0; bottom: 100%; display: flex; align-items: center; gap: calc(6px * var(--ikc));
+    padding-bottom: calc(5px * var(--ikc)); font-size: calc(11px * var(--ikc)); color: var(--muted); white-space: nowrap;
+    cursor: pointer; user-select: none; }
+  .ftitle .fname { color: #3a3a3c; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  .ftitle .fid { opacity: 0; transition: opacity .15s; }
+  .ftitle:hover .fid, .frame.sel .ftitle .fid { opacity: 1; }
+  .ftitle .badge { border-radius: 99px; padding: 0 calc(6px * var(--ikc)); color: #fff; font-weight: 600; }
+  .badge.err { background: var(--fail); }
+  .badge.unmapped { background: #ff9f0a; }
+  .badge.key { background: #8e44ef; }
+  .ftitle .freset { margin-left: auto; border: 0; background: none; color: var(--muted); font-size: calc(12px * var(--ikc)); padding: 0; }
+  .frame.sel .ftitle .fname { color: var(--sel); }
+  .fbody { position: relative; background: #fff; overflow: hidden; border-radius: calc(2px * var(--ik));
+    box-shadow: 0 0 0 calc(1px * var(--ik)) rgba(0,0,0,.08), 0 calc(2px * var(--ik)) calc(10px * var(--ik)) rgba(0,0,0,.06); }
+  .frame.sel .fbody { box-shadow: 0 0 0 calc(2px * var(--ik)) var(--sel); }
+  .frame.pulse .fbody { animation: fpulse 1s ease-out; }
+  @keyframes fpulse { 0% { box-shadow: 0 0 0 calc(10px * var(--ik)) rgba(13,153,255,.45); } 100% { box-shadow: 0 0 0 calc(2px * var(--ik)) var(--sel); } }
+  .fbody iframe { display: block; border: 0; width: 100%; height: 100%; background: #fff; }
+  .fbody .cover { position: absolute; inset: 0; cursor: pointer; }
+  .fbody .placeholder { position: absolute; inset: 0; display: grid; place-items: center; color: #aeaeb2; font-size: 14px; }
+
+  #edges { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 5; }
+  #edges path.e { fill: none; stroke-width: calc(1.6px * var(--ik)); opacity: .75; transition: opacity .2s; }
+  #edges g.hl path.e { opacity: 1; }
+  #edges .k-navigate { stroke: var(--nav); }
+  #edges .k-submit-success { stroke: var(--ok); }
+  #edges .k-validation-fail { stroke: var(--fail); }
+  #edges .k-back { stroke: var(--back); stroke-dasharray: calc(5px * var(--ik)) calc(4px * var(--ik)); }
+  #edges .k-global { stroke: var(--back); stroke-dasharray: calc(2px * var(--ik)) calc(4px * var(--ik)); opacity: .7; }
+  #edges circle.dot { r: calc(3.5px * var(--ik)); stroke: #fff; stroke-width: calc(1.5px * var(--ik)); }
+  #edges text { font-size: calc(11px * var(--ikc)); font-weight: 600; paint-order: stroke; stroke: var(--bg);
+    stroke-width: calc(4px * var(--ikc)); stroke-linejoin: round; }
+  #world.far #edges text, #world.far .ftitle .fid, #world.far .ftitle .freset, #world.far .ftitle .badge:not(.err) { display: none; }
+  #world.far .ftitle .fname { font-size: calc(11px * var(--ik)); }
+  #world.far .ftitle { font-size: 0; }
+  #edges g.dim { opacity: .08; }
+  #edges g.inh path.e { stroke-dasharray: calc(6px * var(--ik)) calc(3px * var(--ik)); }
+  #edges g.hl path.e { stroke-width: calc(2.6px * var(--ik)); }
+  #edges g.pulse path.e { animation: epulse 1.1s ease-out; }
+  @keyframes epulse { 0% { stroke-width: calc(7px * var(--ik)); } 100% { stroke-width: calc(2.6px * var(--ik)); } }
+
+  .hud { position: absolute; right: 12px; bottom: 12px; z-index: 30; display: flex; gap: 6px; align-items: center; }
+  .hud .tb { min-width: 30px; }
+  .legend { position: absolute; left: 12px; bottom: 12px; z-index: 30; display: flex; gap: 12px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; color: var(--muted); }
+  .legend i { display: inline-block; width: 18px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 5px; }
+  .help { position: absolute; right: 12px; top: 12px; z-index: 30; color: var(--muted); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; cursor: default; }
+  .help span { display: none; margin-left: 8px; }
+  .help:hover span { display: inline; }
+
+  #menu { position: fixed; z-index: 60; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.15); padding: 4px; display: none; min-width: 200px; }
+  #menu.on { display: block; }
+  #menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 6px 10px; border-radius: 5px; }
+  #menu button:hover { background: #f1f1f3; }
+  #menu .muted { color: var(--muted); padding: 4px 10px; font-size: 11px; }
+
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); opacity: 0; z-index: 70;
+    background: #1d1d1f; color: #fff; padding: 8px 14px; border-radius: 8px; transition: all .2s; pointer-events: none; }
+  #toast.on { opacity: 1; transform: translateX(-50%); }
+
+  #report { position: fixed; right: 12px; top: 56px; bottom: 60px; width: 380px; z-index: 55; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.12); overflow: auto; padding: 12px; display: none; }
+  #report.on { display: block; }
+  #report h3 { margin: 0 0 8px; }
+  #report .row { padding: 6px 0; border-bottom: 1px solid var(--line); }
+  #report .row b { cursor: pointer; }
+  #report .bad { color: var(--fail); }
+  #report .good { color: var(--ok); }
+
+  /* ---------- key screens ---------- */
+  #keyTab { overflow: auto; padding: 24px; background: var(--bg); }
+  .tokens { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 28px; }
+  .tokens h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; }
+  .tokens h2:not(:first-child) { margin-top: 18px; }
+  .tok-row { display: flex; flex-wrap: wrap; gap: 12px; }
+  .tok { display: flex; flex-direction: column; gap: 4px; min-width: 96px; }
+  .tok .sw { height: 44px; border-radius: 8px; border: 1px solid rgba(0,0,0,.08); }
+  .tok .nm { font-weight: 600; font-size: 12px; }
+  .tok .val { color: var(--muted); font-size: 11px; font-family: ui-monospace, Menlo, monospace; }
+  .tok .rad { width: 56px; height: 44px; border: 2px solid var(--sel); background: rgba(13,153,255,.08); }
+  .tok .len { height: 10px; background: var(--sel); border-radius: 3px; }
+  .type-row { display: flex; align-items: baseline; gap: 16px; padding: 6px 0; border-bottom: 1px solid #f1f1f3; }
+  .type-row .tag { width: 90px; color: var(--muted); font-family: ui-monospace, Menlo, monospace; font-size: 11px; flex: none; }
+  .type-row .spec { color: var(--muted); font-size: 11px; margin-left: auto; font-family: ui-monospace, Menlo, monospace; white-space: nowrap; }
+  .key-grid { display: flex; flex-wrap: wrap; gap: 40px 32px; align-items: flex-start; }
+  .key-item .ktitle { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; color: var(--muted); font-size: 12px; }
+  .key-item .ktitle b { color: #3a3a3c; cursor: pointer; }
+  .key-item .ktitle button { border: 0; background: none; color: var(--sel); padding: 0; margin-left: auto; }
+  .key-item .fbody { border-radius: 2px; box-shadow: 0 0 0 1px rgba(0,0,0,.08), 0 2px 10px rgba(0,0,0,.06); }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <span class="app" id="appName">Screen board</span>
+  <div class="tabs" role="tablist">
+    <button data-tab="key" role="tab">Key screens</button>
+    <button data-tab="flow" role="tab">Flow map</button>
+  </div>
+  <div class="spacer"></div>
+  <div class="status" id="status"></div>
+  <button class="tb" id="btnCheck" title="Load every frame and check it">Check</button>
+  <button class="tb" id="btnLayout" title="Forget dragged positions">Reset layout</button>
+</header>
+
+<section class="tab off" id="keyTab">
+  <div class="tokens" id="tokens"><h2>Tokens</h2><div class="muted">Loading…</div></div>
+  <div class="key-grid" id="keyGrid"></div>
+</section>
+
+<section class="tab off" id="flowTab">
+  <div id="viewport">
+    <div id="world"><svg id="edges"><defs></defs></svg></div>
+  </div>
+  <div id="shield"></div>
+  <div class="help"><b>Shortcuts</b><span>Scroll to pan · pinch or ⌘ scroll to zoom · Space drag · ⇧1 fit · ⇧2 selection · ⇧0 100% · click a title to copy its ID · ⌥ click uses a control in place</span></div>
+  <div class="legend">
+    <span><i style="border-color:var(--nav)"></i>navigate</span>
+    <span><i style="border-color:var(--ok)"></i>success</span>
+    <span><i style="border-color:var(--fail)"></i>validation</span>
+    <span><i style="border-color:var(--back);border-top-style:dashed"></i>back</span>
+  </div>
+  <div class="hud">
+    <button class="tb" id="zoomOut">−</button>
+    <button class="tb" id="zoomLabel" title="Zoom to 100%">100%</button>
+    <button class="tb" id="zoomIn">+</button>
+    <button class="tb" id="zoomFit" title="Fit all (⇧1)">Fit</button>
+  </div>
+</section>
+
+<div id="menu"></div>
+<div id="toast"></div>
+<aside id="report"></aside>
+
+<script>
+'use strict'
+/* Screen board engine. Renders ./flow.json: live, same-origin iframes of the app in board mode,
+   laid out on a pannable canvas with labelled connectors. Project-agnostic: do not edit per project. */
+
+const VERSION = document.querySelector('meta[name=screen-board-version]').content
+const LIVE_MIN_ZOOM = 0.25
+const LIVE_MAX = 24
+const WARM_CONCURRENCY = 3
+const COL_GAP = 260, SUBCOL_GAP = 110, ROW_GAP = 150, SECTION_GAP = 260, SECTION_PAD = 70
+const MAX_STACK = 3   // states per sub-column before a screen's states wrap into the next one
+
+const $ = (s, r = document) => r.querySelector(s)
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e }
+const svgEl = (tag, attrs = {}) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e }
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
+
+let flow, W, MIN_H
+const frames = new Map()      // id -> F
+const cam = { x: 40, y: 80, k: 0.35 }
+let selected = null
+let tab = 'flow'
+let pendingFocus = null   // keep the opening view stable while frames load and the layout settles; cleared by any user move
+const posKey = 'screen-board:pos:' + location.pathname
+let overrides = JSON.parse(localStorage.getItem(posKey) || '{}')
+
+/* ---------------- boot ---------------- */
+async function boot() {
+  try {
+    const res = await fetch('./flow.json', { cache: 'no-store' })
+    if (!res.ok) throw new Error(res.status + ' ' + res.statusText)
+    flow = await res.json()
+  } catch (e) {
+    document.body.innerHTML = `<div style="padding:40px;font:15px system-ui"><h2>Can't load flow.json</h2>
+      <p>${esc(e.message)}</p><p>Open this board through the app's dev server, next to its <code>flow.json</code>.</p></div>`
+    return
+  }
+  const cfg = flow.config || {}
+  W = cfg.frameWidth || 402
+  MIN_H = cfg.minFrameHeight || 874
+  $('#appName').textContent = (flow.app && flow.app.name ? flow.app.name + ' · ' : '') + 'Screen board'
+  document.title = $('#appName').textContent
+
+  for (const def of flow.frames) frames.set(def.id, makeFrame(def))
+  layout()
+  buildKeyTab()
+  bindCanvas()
+  bindTabs()
+
+  const h = new URLSearchParams(location.hash.slice(1))
+  switchTab(h.get('tab') || (h.get('frame') ? 'flow' : 'key'))
+  if (h.get('frame') && frames.has(h.get('frame'))) {
+    const F = frames.get(h.get('frame'))
+    select(F, false)
+    focusFrame(F, false)
+    pendingFocus = F
+  } else { fitAll(false); pendingFocus = 'all' }
+  warmUp()
+  setInterval(renderStatus, 1000)
+}
+
+/* ---------------- frame model ---------------- */
+function frameUrl(def) {
+  const p = (flow.config && flow.config.boardParam) || 'board'
+  const route = def.route || '/'
+  const sep = route.includes('?') ? '&' : '?'
+  return route + sep + p + '=' + encodeURIComponent(def.scenario || 'default') + '&sbframe=' + encodeURIComponent(def.id)
+}
+
+/* The iframe's name carries board mode across reloads and in-frame navigation (the app's adapter reads window.name). */
+function frameName(def) { return 'sb:' + (def.scenario || 'default') + ':' + def.id }
+
+function makeFrame(def) {
+  const F = { def, id: def.id, x: 0, y: 0, h: MIN_H, mode: 'none', gen: 0, iframe: null, snap: null,
+    anchors: {}, missing: new Set(), errors: [], unmapped: null, loadedOnce: false, ready: null, inSetup: false }
+  const root = el('div', 'frame')
+  root.dataset.id = def.id
+  const title = el('div', 'ftitle')
+  title.innerHTML = `<span class="fname">${esc(def.screen)}${def.state ? ' · ' + esc(def.state) : ''}</span>
+    <span class="fid">${esc(def.id)}</span><span class="badges"></span><button class="freset" title="Reset this frame">↺</button>`
+  const body = el('div', 'fbody')
+  body.style.width = W + 'px'
+  body.style.height = F.h + 'px'
+  body.appendChild(el('div', 'placeholder', 'Loading…'))
+  root.append(title, body)
+  F.el = root; F.title = title; F.body = body
+  bindTitle(F)
+  return F
+}
+
+function setMode(F, mode) {
+  F.gen++
+  if (F.iframe) { F.iframe.remove(); F.iframe = null }
+  F.body.querySelectorAll('.cover,.placeholder').forEach((n) => n.remove())
+  F.mode = mode
+  if (mode === 'live') {
+    const ifr = document.createElement('iframe')
+    F.iframe = ifr
+    F.errors = []
+    F.unmapped = null
+    const gen = F.gen
+    F.ready = new Promise((resolve) => {
+      ifr.addEventListener('load', async () => {
+        if (F.gen !== gen) return resolve()
+        try {
+          instrument(F)
+          await settle(F)
+          if (F.gen !== gen) return resolve()
+          await runSetup(F)
+          if (F.gen !== gen) return resolve()
+          F.basePath = ifr.contentWindow.location.pathname
+          measure(F)
+          computeAnchors(F)
+          takeSnapshot(F)
+          F.loadedOnce = true
+          observe(F)
+        } catch (e) { F.errors.push('Board: ' + e.message) }
+        renderBadges(F)
+        drawEdges()
+        resolve()
+      }, { once: true })
+    })
+    ifr.name = frameName(F.def)
+    hookEarly(F, ifr)
+    ifr.src = frameUrl(F.def)
+    F.body.appendChild(ifr)
+    renderBadges(F)
+    return F.ready
+  }
+  if (mode === 'snap' && F.snap) {
+    const ifr = document.createElement('iframe')
+    ifr.setAttribute('sandbox', 'allow-same-origin')
+    ifr.srcdoc = F.snap
+    ifr.tabIndex = -1
+    F.iframe = ifr
+    F.body.appendChild(ifr)
+    const cover = el('div', 'cover')
+    cover.title = 'Click to interact'
+    cover.addEventListener('pointerdown', (e) => { if (e.button === 0 && !panMode) { select(F, false); setMode(F, 'live') } })
+    F.body.appendChild(cover)
+  } else if (mode !== 'live') {
+    F.body.appendChild(el('div', 'placeholder', F.loadedOnce ? '' : 'Loading…'))
+  }
+  return Promise.resolve()
+}
+
+/* Patch console and errors as soon as the frame's document exists, so module-time errors are caught. */
+function hookEarly(F, ifr) {
+  const gen = F.gen
+  const iv = setInterval(() => {
+    if (F.gen !== gen) return clearInterval(iv)
+    let w
+    try { w = ifr.contentWindow; if (!w || w.location.href === 'about:blank') return } catch { return }
+    if (w.__sbHooked) return clearInterval(iv)
+    w.__sbHooked = true
+    clearInterval(iv)
+    const fmt = (a) => (a instanceof Error ? a.message : typeof a === 'object' ? safeJson(a) : String(a))
+    const orig = w.console.error.bind(w.console)
+    w.console.error = (...a) => { F.errors.push(a.map(fmt).join(' ').slice(0, 400)); renderBadges(F); orig(...a) }
+    w.addEventListener('error', (e) => { F.errors.push(String(e.message)); renderBadges(F) })
+    w.addEventListener('unhandledrejection', (e) => { F.errors.push('Unhandled: ' + fmt(e.reason)); renderBadges(F) })
+  }, 4)
+}
+const safeJson = (o) => { try { return JSON.stringify(o) } catch { return String(o) } }
+
+/* ---------------- instrumentation inside a live frame ---------------- */
+function instrument(F) {
+  const win = F.iframe.contentWindow, doc = F.iframe.contentDocument
+  if (!doc.getElementById('__sb-style')) {
+    const st = doc.createElement('style')
+    st.id = '__sb-style'
+    st.textContent = `.__sb-bubble{position:absolute;z-index:2147483647;background:#fff;color:#202124;border:1px solid #dadce0;border-radius:6px;
+      box-shadow:0 2px 8px rgba(0,0,0,.22);padding:8px 12px 8px 36px;font:13px/1.35 -apple-system,system-ui,sans-serif;max-width:300px;pointer-events:none}
+      .__sb-bubble::before{content:'!';position:absolute;left:9px;top:7px;width:19px;height:19px;border-radius:4px;background:#f29900;color:#fff;
+      font-weight:700;text-align:center;line-height:19px}
+      .__sb-bubble::after{content:'';position:absolute;left:18px;top:-7px;width:12px;height:12px;background:#fff;border-left:1px solid #dadce0;
+      border-top:1px solid #dadce0;transform:rotate(45deg)}`
+    doc.head.appendChild(st)
+  }
+  // pan/zoom keep working while the pointer is over a frame
+  win.addEventListener('wheel', (e) => { e.preventDefault(); onWheel(forwardEvent(F, e)) }, { passive: false })
+  win.addEventListener('keydown', (e) => { if (!isEditable(e.target) || e.key === 'Escape') onKey(e, true) })
+  win.addEventListener('keyup', (e) => onKeyUp(e))
+  doc.addEventListener('pointerdown', () => { if (tab === 'flow') select(F, false) }, true)
+  // follow mapped triggers on the canvas instead of navigating inside the frame
+  doc.addEventListener('click', (e) => {
+    if (F.inSetup) return
+    if (panMode) { e.preventDefault(); e.stopImmediatePropagation(); return }
+    if (e.altKey) return
+    if (F.bypass) { F.bypass = false; return }
+    const seen = new Set()
+    const hits = edgesFrom(F).filter((ed) => {
+      const t = resolveTrigger(doc, ed.trigger)
+      if (!t || !(t === e.target || t.contains(e.target)) || seen.has(ed.to)) return false
+      seen.add(ed.to)
+      return true
+    })
+    if (!hits.length) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    const pt = forwardEvent(F, e)
+    if (hits.length === 1) follow(F, hits[0])
+    else chooser(F, hits, pt.clientX, pt.clientY, resolveTrigger(doc, hits[0].trigger))
+  }, true)
+  // a navigation no edge covers: let it happen, and flag it for the next sync
+  F.basePath = win.location.pathname
+  const check = () => {
+    if (F.inSetup) return
+    if (win.location.pathname !== F.basePath) {
+      F.unmapped = { from: F.id, path: win.location.pathname + win.location.search.replace(/[?&](board|sbframe)=[^&]*/g, '') }
+      renderBadges(F)
+    }
+  }
+  // going back inside a frame would walk the board's own history: block it and flag it
+  const blockBack = () => { if (F.inSetup) return; F.unmapped = { from: F.id, path: '(back)' }; renderBadges(F) }
+  win.history.back = blockBack
+  win.history.go = (n) => { if (n && n < 0) blockBack() }
+  for (const m of ['pushState', 'replaceState']) {
+    const orig = win.history[m].bind(win.history)
+    win.history[m] = (...a) => { const r = orig(...a); setTimeout(check, 0); return r }
+  }
+  win.addEventListener('popstate', check)
+}
+
+function forwardEvent(F, e) {
+  const r = F.iframe.getBoundingClientRect()
+  const s = r.width / W
+  return { clientX: r.left + e.clientX * s, clientY: r.top + e.clientY * s, deltaX: e.deltaX, deltaY: e.deltaY,
+    deltaMode: e.deltaMode, ctrlKey: e.ctrlKey, metaKey: e.metaKey, preventDefault() {} }
+}
+const isEditable = (t) => t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
+
+function settle(F, quiet = 250, max = 4000) {
+  return new Promise((res) => {
+    const win = F.iframe && F.iframe.contentWindow
+    if (!win) return res()
+    let t
+    const done = () => { mo.disconnect(); clearTimeout(t); clearTimeout(cap); res() }
+    const mo = new win.MutationObserver(() => { clearTimeout(t); t = setTimeout(done, quiet) })
+    mo.observe(F.iframe.contentDocument, { subtree: true, childList: true, attributes: true, characterData: true })
+    t = setTimeout(done, quiet)
+    const cap = setTimeout(done, max)
+  })
+}
+
+function observe(F) {
+  const win = F.iframe.contentWindow, doc = F.iframe.contentDocument
+  let t
+  const again = () => { clearTimeout(t); t = setTimeout(() => {
+    if (F.mode !== 'live' || !F.iframe) return
+    measure(F); computeAnchors(F); takeSnapshot(F); layout(); drawEdges()
+  }, 400) }
+  const ro = new win.ResizeObserver(again)
+  ;[...doc.body.children].forEach((c) => ro.observe(c))
+  new win.MutationObserver(again).observe(doc.body, { subtree: true, childList: true, characterData: true, attributes: true })
+}
+
+function measure(F) {
+  const doc = F.iframe.contentDocument
+  if (!doc || !doc.body) return
+  F.iframe.style.height = MIN_H + 'px'
+  F.body.style.height = MIN_H + 'px'
+  const h = Math.max(MIN_H, Math.ceil(Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight)))
+  F.iframe.style.height = ''
+  setHeight(F, h)
+}
+function setHeight(F, h) {
+  F.h = h
+  F.body.style.height = h + 'px'
+}
+
+/* ---------------- triggers ---------------- */
+const ROLE_SEL = {
+  button: 'button,[role=button],input[type=submit],input[type=button],summary',
+  link: 'a[href],[role=link]',
+  tab: '[role=tab]',
+  textbox: 'input:not([type]),input[type=text],input[type=email],input[type=password],input[type=url],input[type=number],input[type=tel],textarea,[role=textbox]',
+  searchbox: 'input[type=search],[role=searchbox]',
+  checkbox: 'input[type=checkbox],[role=checkbox]',
+  radio: 'input[type=radio],[role=radio]',
+  combobox: 'select,[role=combobox]',
+  heading: 'h1,h2,h3,h4,h5,h6,[role=heading]',
+  img: 'img,[role=img]',
+  label: 'label',
+  form: 'form',
+}
+function parseTrigger(t) {
+  const m = /^([a-z]+)(?:\s+"((?:[^"\\]|\\.)*)")?(?:\s*\[(\d+)\])?$/.exec(String(t).trim())
+  if (m && ROLE_SEL[m[1]]) return { role: m[1], name: m[2] != null ? m[2].replace(/\\"/g, '"') : null, index: m[3] ? +m[3] : 0 }
+  return { css: t }
+}
+const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase()
+function textOf(e) {
+  const c = e.cloneNode(true)
+  c.querySelectorAll('[aria-hidden="true"],[aria-hidden=""]').forEach((n) => n.remove())
+  return c.textContent
+}
+function labelText(l) {
+  const c = l.cloneNode(true)
+  c.querySelectorAll('input,textarea,select,button,[aria-hidden="true"]').forEach((n) => n.remove())
+  return c.textContent
+}
+function accName(e) {
+  const d = e.ownerDocument
+  const al = e.getAttribute('aria-label')
+  if (al) return al
+  const lb = e.getAttribute('aria-labelledby')
+  if (lb) return lb.split(/\s+/).map((id) => (d.getElementById(id) || {}).textContent || '').join(' ')
+  if (e.labels && e.labels.length) return [...e.labels].map(labelText).join(' ')
+  if (e.matches('input[type=submit],input[type=button]')) return e.value
+  if (!/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) && textOf(e).trim()) return textOf(e)
+  return e.getAttribute('placeholder') || e.getAttribute('title') || e.getAttribute('alt') || ''
+}
+const visible = (e) => e.getClientRects().length > 0
+function resolveTrigger(doc, trigger) {
+  if (!doc || !trigger) return null
+  const p = parseTrigger(trigger)
+  try {
+    if (p.css) return doc.querySelector(p.css)
+    let c = [...doc.querySelectorAll(ROLE_SEL[p.role])].filter(visible)
+    if (p.name != null) {
+      const q = norm(p.name)
+      const exact = c.filter((e) => norm(accName(e)) === q)
+      c = exact.length ? exact : c.filter((e) => norm(accName(e)).includes(q))
+        .sort((a, b) => norm(accName(a)).length - norm(accName(b)).length)
+    }
+    return c[p.index] || null
+  } catch { return null }
+}
+
+/* ---------------- edges ---------------- */
+/* A frame's edges: its own, then its screen's first frame's (states share their screen's controls; own edges win per
+   trigger), then global edges such as a tab bar. Inherited and global edges work on click and are drawn only when selected. */
+function edgesFrom(F) {
+  const own = (flow.edges || []).filter((e) => e.from === F.id)
+  const ownTriggers = new Set(own.map((e) => e.trigger))
+  const head = flow.frames.find((d) => d.screen === F.def.screen)
+  const inherited = head && head.id !== F.id && F.def.inherit !== false
+    ? (flow.edges || []).filter((e) => e.from === head.id && !ownTriggers.has(e.trigger) && e.to !== F.id)
+      .map((e) => ({ ...e, from: F.id, inherited: true }))
+    : []
+  const glob = (flow.globalEdges || []).filter((g) => g.to !== F.id && !(g.except || []).includes(F.id))
+    .map((g) => ({ ...g, from: F.id, kind: 'global' }))
+  return [...own, ...inherited, ...glob]
+}
+
+function computeAnchors(F) {
+  const doc = F.iframe && F.iframe.contentDocument
+  if (!doc) return
+  F.anchors = {}
+  F.missing = new Set()
+  for (const ed of edgesFrom(F)) {
+    if (F.anchors[ed.trigger]) continue
+    const t = resolveTrigger(doc, ed.trigger)
+    if (!t) { if (ed.kind !== 'global' && !ed.inherited) F.missing.add(ed.trigger); continue }
+    const r = t.getBoundingClientRect()
+    F.anchors[ed.trigger] = { x: r.left, y: r.top, w: r.width, h: r.height }
+  }
+  renderBadges(F)
+}
+
+function drawEdges() {
+  const svg = $('#edges')
+  ;[...svg.querySelectorAll('g')].forEach((g) => g.remove())
+  const defs = svg.querySelector('defs')
+  if (!defs.children.length) {
+    for (const k of ['navigate', 'submit-success', 'validation-fail', 'back', 'global']) {
+      const m = svgEl('marker', { id: 'ah-' + k, viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 5, markerHeight: 5, orient: 'auto-start-reverse', markerUnits: 'strokeWidth' })
+      m.appendChild(svgEl('path', { d: 'M0,0 L10,5 L0,10 z', class: 'k-' + k, style: 'stroke:none;fill:' + colorOf(k) }))
+      defs.appendChild(m)
+    }
+  }
+  const list = [...(flow.edges || [])]
+  if (selected) list.push(...edgesFrom(selected).filter((e) => (e.kind === 'global' || e.inherited) && selected.anchors[e.trigger]))
+  list.forEach((ed, i) => {
+    const S = frames.get(ed.from), T = frames.get(ed.to)
+    if (!S || !T) return
+    const kind = ed.kind || 'navigate'
+    const a = S.anchors[ed.trigger]
+    const g = svgEl('g')
+    if (ed.inherited) g.classList.add('inh')
+    g.dataset.from = ed.from; g.dataset.to = ed.to; g.dataset.trigger = ed.trigger
+    if (selected) g.classList.add(ed.from === selected.id || ed.to === selected.id ? 'hl' : 'dim')
+    const sameCol = Math.abs(T.x - S.x) < W / 2
+    const goesLeft = !sameCol && T.x + W < S.x
+    let sx, sy, tx, ty, c1x, c2x
+    const ay = a ? S.y + a.y + a.h / 2 : S.y + 40
+    if (goesLeft) {
+      sx = a ? S.x + a.x : S.x; sy = ay; tx = T.x + W; ty = T.y + 56
+      const d = Math.max(120, (sx - tx) * 0.4); c1x = Math.min(sx, S.x) - d; c2x = tx + d
+    } else if (sameCol) {
+      sx = a ? S.x + a.x + a.w : S.x + W; sy = ay; tx = T.x + W; ty = T.y + 56
+      const d = 160 + (Math.abs(ty - sy) > 2000 ? 80 : 0); c1x = Math.max(sx, S.x + W) + d; c2x = tx + d
+    } else {
+      sx = a ? S.x + a.x + a.w : S.x + W; sy = ay; tx = T.x; ty = T.y + 56
+      const d = Math.max(120, (tx - sx) * 0.4); c1x = Math.max(sx, S.x + W) + d; c2x = tx - d
+    }
+    const id = 'ep-' + i
+    const dPath = `M${sx},${sy} C${c1x},${sy} ${c2x},${ty} ${tx},${ty}`
+    g.appendChild(svgEl('path', { id, d: dPath, class: 'e k-' + kind, 'marker-end': `url(#ah-${kind})` }))
+    g.appendChild(svgEl('circle', { cx: sx, cy: sy, class: 'dot', fill: colorOf(kind) }))
+    if (ed.label) {
+      const text = svgEl('text', { dy: -5, fill: colorOf(kind) })
+      const tp = svgEl('textPath', { href: '#' + id, startOffset: '50%', 'text-anchor': 'middle' })
+      tp.textContent = ed.label
+      text.appendChild(tp)
+      g.appendChild(text)
+    }
+    svg.appendChild(g)
+  })
+}
+function colorOf(kind) {
+  return { navigate: '#0d99ff', 'submit-success': '#14ae5c', 'validation-fail': '#f24822', back: '#8e8e93', global: '#8e8e93' }[kind] || '#0d99ff'
+}
+
+function follow(S, ed) {
+  const T = frames.get(ed.to)
+  if (!T) return toast('No frame "' + ed.to + '"')
+  pulseEdge(ed)
+  select(T, false)
+  focusFrame(T, true).then(() => {
+    T.el.classList.remove('pulse'); void T.el.offsetWidth; T.el.classList.add('pulse')
+    if (T.mode !== 'live') setMode(T, 'live')
+    schedule()
+  })
+}
+function pulseEdge(ed) {
+  drawEdges()
+  for (const g of document.querySelectorAll('#edges g')) {
+    if (g.dataset.from === ed.from && g.dataset.to === ed.to && g.dataset.trigger === ed.trigger) g.classList.add('pulse')
+  }
+}
+
+function chooser(F, hits, x, y, target) {
+  const m = $('#menu')
+  m.innerHTML = '<div class="muted">This control leads to</div>'
+  for (const ed of hits) {
+    const b = el('button', '', esc(ed.label || ed.to) + ' <span style="color:#8e8e93">→ ' + esc(ed.to) + '</span>')
+    b.onclick = () => { hideMenu(); follow(F, ed) }
+    m.appendChild(b)
+  }
+  const here = el('button', '', '<span style="color:#8e8e93">Use it here, in the frame</span>')
+  here.onclick = () => { hideMenu(); F.bypass = true; target && target.click() }
+  m.appendChild(here)
+  m.style.left = Math.min(x, innerWidth - 260) + 'px'
+  m.style.top = Math.min(y, innerHeight - 200) + 'px'
+  m.classList.add('on')
+}
+function hideMenu() { $('#menu').classList.remove('on') }
+
+/* ---------------- setup steps (reach a state inside the frame) ---------------- */
+async function runSetup(F) {
+  const steps = F.def.setup || []
+  if (!steps.length && !F.def.waitFor) return
+  const doc = F.iframe.contentDocument, win = F.iframe.contentWindow
+  F.inSetup = true
+  try {
+    for (const s of steps) {
+      if (s.wait) { await sleep(s.wait); continue }
+      const key = s.click || s.fill || s.select || s.submit || s.validate || s.waitFor || s.check
+      let t = resolveTrigger(doc, key)
+      for (let i = 0; i < 20 && !t; i++) { await sleep(100); t = resolveTrigger(doc, key) }
+      if (!t) { F.errors.push('Setup: no element for ' + key); continue }
+      if (s.waitFor) continue
+      if (s.click || s.check) t.click()
+      else if (s.fill != null || s.select != null) setValue(win, t, s.value ?? '')
+      else if (s.submit) { const f = t.closest('form') || t.form || t; f.requestSubmit ? f.requestSubmit() : f.submit() }
+      else if (s.validate) showValidation(doc, t, s.all)
+      await settle(F, 150, 2500)
+    }
+    if (F.def.waitFor) {
+      for (let i = 0; i < 40 && !resolveTrigger(doc, F.def.waitFor); i++) await sleep(100)
+    }
+  } finally { F.inSetup = false }
+}
+function setValue(win, t, v) {
+  const proto = t.tagName === 'TEXTAREA' ? win.HTMLTextAreaElement.prototype : t.tagName === 'SELECT' ? win.HTMLSelectElement.prototype : win.HTMLInputElement.prototype
+  Object.getOwnPropertyDescriptor(proto, 'value').set.call(t, v)
+  t.dispatchEvent(new win.Event('input', { bubbles: true }))
+  t.dispatchEvent(new win.Event('change', { bubbles: true }))
+}
+/* Native validation bubbles are not part of the DOM, so draw them as an overlay. */
+function showValidation(doc, t, all) {
+  const form = t.closest('form') || t.form || t
+  const fields = form.elements ? [...form.elements] : [t]
+  const bad = fields.filter((f) => f.willValidate && !f.checkValidity())
+  for (const f of all ? bad : bad.slice(0, 1)) {
+    const r = f.getBoundingClientRect()
+    const b = doc.createElement('div')
+    b.className = '__sb-bubble'
+    b.textContent = f.validationMessage
+    b.style.left = (r.left + doc.defaultView.scrollX + 10) + 'px'
+    b.style.top = (r.bottom + doc.defaultView.scrollY + 9) + 'px'
+    doc.body.appendChild(b)
+  }
+}
+
+/* ---------------- snapshots ---------------- */
+function takeSnapshot(F) {
+  const doc = F.iframe && F.iframe.contentDocument
+  if (!doc || !doc.documentElement) return
+  const clone = doc.documentElement.cloneNode(true)
+  const src = doc.querySelectorAll('input,textarea,select'), dst = clone.querySelectorAll('input,textarea,select')
+  src.forEach((s, i) => {
+    const d = dst[i]
+    if (!d) return
+    if (s.tagName === 'TEXTAREA') d.textContent = s.value
+    else if (s.tagName === 'SELECT') [...d.options].forEach((o, j) => (s.options[j] && s.options[j].selected ? o.setAttribute('selected', '') : o.removeAttribute('selected')))
+    else if (s.type === 'checkbox' || s.type === 'radio') (s.checked ? d.setAttribute('checked', '') : d.removeAttribute('checked'))
+    else if (s.type !== 'file') d.setAttribute('value', s.value)
+  })
+  clone.querySelectorAll('script').forEach((n) => n.remove())
+  const base = doc.createElement('base')
+  base.href = doc.location.href
+  const head = clone.querySelector('head')
+  if (head) head.prepend(base)
+  F.snap = '<!doctype html>' + clone.outerHTML
+}
+
+/* ---------------- live / snapshot scheduling ---------------- */
+let schedT
+function schedule() { clearTimeout(schedT); schedT = setTimeout(applySchedule, 160) }
+function applySchedule() {
+  if (tab !== 'flow') return
+  const vw = $('#viewport').clientWidth, vh = $('#viewport').clientHeight
+  const want = new Set()
+  if (cam.k >= LIVE_MIN_ZOOM) {
+    const cx = (vw / 2 - cam.x) / cam.k, cy = (vh / 2 - cam.y) / cam.k
+    const vis = [...frames.values()].filter((F) => {
+      const sx = F.x * cam.k + cam.x, sy = F.y * cam.k + cam.y
+      return sx + W * cam.k > -100 && sx < vw + 100 && sy + F.h * cam.k > -100 && sy < vh + 100
+    }).sort((a, b) => Math.hypot(a.x + W / 2 - cx, a.y - cy) - Math.hypot(b.x + W / 2 - cx, b.y - cy))
+    vis.slice(0, LIVE_MAX).forEach((F) => want.add(F))
+  }
+  if (selected) want.add(selected)
+  for (const F of frames.values()) {
+    if (want.has(F) && F.mode !== 'live') setMode(F, 'live')
+    else if (!want.has(F) && F.mode === 'live' && F.loadedOnce) setMode(F, 'snap')
+  }
+}
+/* Load every frame once in the background, so each has a height, anchors and a snapshot. */
+let warming = false
+async function warmUp() {
+  if (warming) return
+  warming = true
+  const queue = [...frames.values()].filter((F) => !F.loadedOnce)
+  const worker = async () => {
+    while (queue.length) {
+      const F = queue.shift()
+      if (F.loadedOnce) continue
+      if (F.mode !== 'live') await setMode(F, 'live')
+      else await F.ready
+      layout(); drawEdges()
+      if (pendingFocus === 'all') fitAll(false)
+      else if (pendingFocus) focusFrame(pendingFocus, false)
+    }
+  }
+  await Promise.all(Array.from({ length: WARM_CONCURRENCY }, worker))
+  warming = false
+  schedule()
+}
+
+/* ---------------- layout ---------------- */
+function layout() {
+  const defs = flow.frames
+  const screens = new Map()
+  for (const d of defs) {
+    const key = d.screen
+    if (!screens.has(key)) screens.set(key, { name: key, section: d.section, frames: [] })
+    screens.get(key).frames.push(frames.get(d.id))
+  }
+  // depth of each screen from the entry, over edges between screens
+  const screenOf = (id) => (frames.get(id) || {}).def && frames.get(id).def.screen
+  const adj = new Map()
+  for (const e of flow.edges || []) {
+    const a = screenOf(e.from), b = screenOf(e.to)
+    if (!a || !b || a === b) continue
+    if (!adj.has(a)) adj.set(a, new Set())
+    adj.get(a).add(b)
+  }
+  const entry = screenOf(flow.entry) || (defs[0] && defs[0].screen)
+  const depth = new Map([[entry, 0]])
+  const q = [entry]
+  for (const g of flow.globalEdges || []) { const s = screenOf(g.to); if (s && !depth.has(s)) { depth.set(s, 1); q.push(s) } }
+  while (q.length) {
+    const s = q.shift()
+    for (const n of adj.get(s) || []) if (!depth.has(n)) { depth.set(n, depth.get(s) + 1); q.push(n) }
+  }
+  const maxD = Math.max(0, ...depth.values())
+  const sections = (flow.sections && flow.sections.length ? flow.sections : [...new Set(defs.map((d) => d.section))].map((id) => ({ id, label: id })))
+  const order = defs.map((d) => d.screen)
+  let x0 = 0
+  document.querySelectorAll('.section-band').forEach((n) => n.remove())
+  for (const sec of sections) {
+    const list = [...screens.values()].filter((s) => (s.section || '') === (sec.id || ''))
+      .sort((a, b) => ((depth.get(a.name) ?? maxD + 1) - (depth.get(b.name) ?? maxD + 1)) || order.indexOf(a.name) - order.indexOf(b.name))
+    if (!list.length) continue
+    let x = x0, bandH = 0
+    const y = 0
+    for (const s of list) {
+      s.frames.forEach((F, i) => {
+        if (i && i % MAX_STACK === 0) x += W + SUBCOL_GAP
+        const above = s.frames.slice(i - (i % MAX_STACK), i)
+        F.x = x
+        F.y = y + above.reduce((sum, A) => sum + A.h + ROW_GAP, 0)
+        bandH = Math.max(bandH, F.y + F.h - y)
+      })
+      x += W + COL_GAP
+    }
+    const band = el('div', 'section-band')
+    band.style.left = (x0 - SECTION_PAD) + 'px'
+    band.style.top = (y - SECTION_PAD) + 'px'
+    band.style.width = (x - x0 - COL_GAP + 2 * SECTION_PAD) + 'px'
+    band.style.height = (bandH + 2 * SECTION_PAD) + 'px'
+    band.appendChild(el('div', 'section-label', esc(sec.label || sec.id)))
+    $('#world').prepend(band)
+    x0 = x - COL_GAP + SECTION_GAP + 2 * SECTION_PAD
+  }
+  for (const F of frames.values()) {
+    const o = overrides[F.id]
+    if (o) { F.x = o.x; F.y = o.y }
+    F.el.style.left = F.x + 'px'
+    F.el.style.top = F.y + 'px'
+    if (!F.el.parentNode) $('#world').appendChild(F.el)
+  }
+}
+
+/* ---------------- camera ---------------- */
+function applyCam() {
+  $('#world').style.transform = `translate(${cam.x}px,${cam.y}px) scale(${cam.k})`
+  document.documentElement.style.setProperty('--ik', String(1 / cam.k))
+  document.documentElement.style.setProperty('--ikc', String(Math.min(1 / cam.k, 3)))
+  $('#world').classList.toggle('far', cam.k < 0.14)
+  const vp = $('#viewport')
+  const g = 24 * cam.k
+  vp.style.backgroundSize = `${g}px ${g}px`
+  vp.style.backgroundPosition = `${cam.x}px ${cam.y}px`
+  $('#zoomLabel').textContent = Math.round(cam.k * 100) + '%'
+  schedule()
+}
+let camAnim = 0
+function animateCam(to, ms = 450) {
+  pendingFocus = null
+  const from = { ...cam }, id = ++camAnim, t0 = performance.now()
+  return new Promise((res) => {
+    const step = (now) => {
+      if (id !== camAnim) return res()
+      const t = Math.min(1, (now - t0) / ms), e = ease(t)
+      cam.x = from.x + (to.x - from.x) * e
+      cam.y = from.y + (to.y - from.y) * e
+      cam.k = from.k + (to.k - from.k) * e
+      applyCam()
+      t < 1 ? requestAnimationFrame(step) : res()
+    }
+    requestAnimationFrame(step)
+  })
+}
+function camFor(x, y, w, h, pad = 80, maxK = 1) {
+  const vw = $('#viewport').clientWidth, vh = $('#viewport').clientHeight
+  const k = Math.min(maxK, (vw - pad * 2) / w, (vh - pad * 2) / h)
+  return { k, x: vw / 2 - (x + w / 2) * k, y: Math.max(pad, vh / 2 - (y + h / 2) * k) - (h * k > vh - pad * 2 ? 0 : 0) }
+}
+function focusFrame(F, animate = true) {
+  const vw = $('#viewport').clientWidth, vh = $('#viewport').clientHeight
+  // fit the frame's width comfortably; tall frames start at their top
+  let k = Math.min(1, (vh - 140) / Math.min(F.h, MIN_H * 1.15), (vw - 200) / W)
+  const to = { k, x: vw / 2 - (F.x + W / 2) * k, y: F.h * k < vh - 120 ? vh / 2 - (F.y + F.h / 2) * k : 70 - F.y * k }
+  if (!animate) { Object.assign(cam, to); applyCam(); return Promise.resolve() }
+  return animateCam(to)
+}
+function fitAll(animate = true) {
+  const list = [...frames.values()]
+  if (!list.length) return
+  const x0 = Math.min(...list.map((F) => F.x)) - SECTION_PAD, y0 = Math.min(...list.map((F) => F.y)) - SECTION_PAD - 30
+  const x1 = Math.max(...list.map((F) => F.x + W)) + SECTION_PAD, y1 = Math.max(...list.map((F) => F.y + F.h)) + SECTION_PAD
+  const to = camFor(x0, y0, x1 - x0, y1 - y0, 40, 1)
+  to.y = Math.min(to.y, 40 - y0 * to.k + 20)
+  if (!animate) { Object.assign(cam, to); applyCam(); return }
+  animateCam(to)
+}
+function zoomAt(px, py, f) {
+  pendingFocus = null
+  const k = Math.min(4, Math.max(0.03, cam.k * f))
+  const r = $('#viewport').getBoundingClientRect()
+  const x = px - r.left, y = py - r.top
+  cam.x = x - (x - cam.x) * (k / cam.k)
+  cam.y = y - (y - cam.y) * (k / cam.k)
+  cam.k = k
+  applyCam()
+}
+
+/* ---------------- input ---------------- */
+let panMode = false
+function onWheel(e) {
+  camAnim++
+  pendingFocus = null
+  if (e.ctrlKey || e.metaKey) zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.01)))
+  else { cam.x -= e.deltaX; cam.y -= e.deltaY; applyCam() }
+}
+function onKey(e, fromFrame) {
+  if (tab !== 'flow') return
+  if (!fromFrame && isEditable(e.target)) return
+  if (e.code === 'Space' && !e.repeat) { e.preventDefault(); setPan(true) }
+  else if (e.shiftKey && e.code === 'Digit1') { e.preventDefault(); fitAll() }
+  else if (e.shiftKey && e.code === 'Digit2') { e.preventDefault(); selected && focusFrame(selected) }
+  else if (e.shiftKey && e.code === 'Digit0') { e.preventDefault(); const vp = $('#viewport'); zoomAt(vp.clientWidth / 2, vp.clientHeight / 2 + 44, 1 / cam.k) }
+  else if (e.key === 'Escape') { hideMenu(); select(null) }
+  else if ((e.key === '=' || e.key === '+') && !e.metaKey) { const vp = $('#viewport'); zoomAt(vp.clientWidth / 2, vp.clientHeight / 2 + 44, 1.25) }
+  else if (e.key === '-' && !e.metaKey) { const vp = $('#viewport'); zoomAt(vp.clientWidth / 2, vp.clientHeight / 2 + 44, 0.8) }
+}
+function onKeyUp(e) { if (e.code === 'Space') setPan(false) }
+function setPan(on) { panMode = on; $('#shield').classList.toggle('on', on) }
+
+function dragPan(startEvent, target) {
+  const sx = startEvent.clientX, sy = startEvent.clientY, cx = cam.x, cy = cam.y
+  camAnim++
+  pendingFocus = null
+  target.setPointerCapture(startEvent.pointerId)
+  $('#viewport').classList.add('panning')
+  const move = (e) => { cam.x = cx + e.clientX - sx; cam.y = cy + e.clientY - sy; applyCam() }
+  const up = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); $('#viewport').classList.remove('panning') }
+  target.addEventListener('pointermove', move)
+  target.addEventListener('pointerup', up)
+}
+
+function bindCanvas() {
+  const vp = $('#viewport')
+  vp.addEventListener('wheel', (e) => { e.preventDefault(); onWheel(e) }, { passive: false })
+  $('#shield').addEventListener('wheel', (e) => { e.preventDefault(); onWheel(e) }, { passive: false })
+  vp.addEventListener('pointerdown', (e) => {
+    if (e.button === 1 || (e.button === 0 && (e.target === vp || e.target.id === 'world' || e.target.classList.contains('section-band')))) {
+      if (e.button === 0 && e.target === vp) select(null)
+      dragPan(e, vp)
+    }
+  })
+  $('#shield').addEventListener('pointerdown', (e) => dragPan(e, $('#shield')))
+  addEventListener('keydown', (e) => onKey(e, false))
+  addEventListener('keyup', onKeyUp)
+  addEventListener('blur', () => setPan(false))
+  addEventListener('resize', () => schedule())
+  addEventListener('pointerdown', (e) => { if (!e.target.closest('#menu')) hideMenu() }, true)
+  $('#zoomIn').onclick = () => zoomAt(vp.clientWidth / 2, vp.clientHeight / 2 + 44, 1.25)
+  $('#zoomOut').onclick = () => zoomAt(vp.clientWidth / 2, vp.clientHeight / 2 + 44, 0.8)
+  $('#zoomLabel').onclick = () => zoomAt(vp.clientWidth / 2, vp.clientHeight / 2 + 44, 1 / cam.k)
+  $('#zoomFit').onclick = () => fitAll()
+  $('#btnLayout').onclick = () => { overrides = {}; localStorage.removeItem(posKey); layout(); drawEdges(); toast('Layout reset') }
+  $('#btnCheck').onclick = async () => { showReport(null); showReport(await checkAll()) }
+  applyCam()
+}
+
+function bindTitle(F) {
+  F.title.querySelector('.freset').addEventListener('click', (e) => { e.stopPropagation(); setMode(F, 'live'); toast('Reset ' + F.id) })
+  F.title.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('.freset')) return
+    e.stopPropagation()
+    const sx = e.clientX, sy = e.clientY, ox = F.x, oy = F.y
+    let moved = false
+    F.title.setPointerCapture(e.pointerId)
+    const move = (ev) => {
+      const dx = (ev.clientX - sx) / cam.k, dy = (ev.clientY - sy) / cam.k
+      if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return
+      moved = true
+      F.x = ox + dx; F.y = oy + dy
+      F.el.style.left = F.x + 'px'; F.el.style.top = F.y + 'px'
+      drawEdges()
+    }
+    const up = () => {
+      F.title.removeEventListener('pointermove', move)
+      F.title.removeEventListener('pointerup', up)
+      if (moved) { overrides[F.id] = { x: Math.round(F.x), y: Math.round(F.y) }; localStorage.setItem(posKey, JSON.stringify(overrides)) }
+      else { select(F, false); copy(F.id) }
+    }
+    F.title.addEventListener('pointermove', move)
+    F.title.addEventListener('pointerup', up)
+  })
+  F.title.querySelector('.badges').addEventListener('click', (e) => {
+    const b = e.target.closest('.badge')
+    if (!b) return
+    e.stopPropagation()
+    if (b.classList.contains('unmapped') && F.unmapped) copy(`unmapped: ${F.unmapped.from} → ${F.unmapped.path}`)
+    else if (b.classList.contains('err')) showReport(reportOf([F]))
+  })
+}
+
+function select(F, redraw = true) {
+  if (selected === F) return
+  if (selected) selected.el.classList.remove('sel')
+  selected = F
+  if (F) {
+    F.el.classList.add('sel')
+    const h = new URLSearchParams(location.hash.slice(1))
+    h.set('tab', 'flow'); h.set('frame', F.id)
+    history.replaceState(null, '', '#' + h.toString())
+  }
+  drawEdges()
+  if (redraw) schedule()
+}
+
+function renderBadges(F) {
+  const b = F.title.querySelector('.badges')
+  const errs = F.errors.length + F.missing.size
+  b.innerHTML = (F.def.key ? '<span class="badge key">key</span>' : '') +
+    (errs ? `<span class="badge err" title="Errors or missing triggers">⚠ ${errs}</span>` : '') +
+    (F.unmapped ? `<span class="badge unmapped" title="Navigated somewhere no edge covers. Click to copy.">unmapped</span>` : '')
+}
+
+/* ---------------- tabs ---------------- */
+function bindTabs() {
+  document.querySelectorAll('.tabs button').forEach((b) => (b.onclick = () => switchTab(b.dataset.tab)))
+}
+function switchTab(t) {
+  tab = t
+  document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t))
+  $('#keyTab').classList.toggle('off', t !== 'key')
+  $('#flowTab').classList.toggle('off', t !== 'flow')
+  const h = new URLSearchParams(location.hash.slice(1))
+  h.set('tab', t)
+  if (t === 'key') h.delete('frame')
+  history.replaceState(null, '', '#' + h.toString())
+  if (t === 'flow') { applyCam(); drawEdges() }
+}
+
+/* ---------------- key screens tab ---------------- */
+const keyFrames = []
+function buildKeyTab() {
+  const grid = $('#keyGrid')
+  const keys = flow.frames.filter((d) => d.key)
+  if (!keys.length) grid.innerHTML = '<p style="color:#6e6e73">No frames are marked <code>"key": true</code> in flow.json.</p>'
+  let loaded = 0
+  for (const def of keys) {
+    const item = el('div', 'key-item')
+    item.innerHTML = `<div class="ktitle"><b title="Click to copy the frame ID">${esc(def.screen)}${def.state ? ' · ' + esc(def.state) : ''}</b>
+      <span>${esc(def.id)}</span><button>Open in flow ›</button></div>`
+    const body = el('div', 'fbody')
+    body.style.width = W + 'px'
+    body.style.height = MIN_H + 'px'
+    const ifr = document.createElement('iframe')
+    const K = { def, id: def.id, iframe: ifr, body, errors: [], gen: 0, h: MIN_H, el: item, title: item, missing: new Set(), anchors: {} }
+    K.title = { querySelector: () => ({ set innerHTML(v) {} }) } // badges are not shown here
+    ifr.name = frameName(def)
+    hookEarly(K, ifr)
+    ifr.addEventListener('load', async () => {
+      const win = ifr.contentWindow, doc = ifr.contentDocument
+      await settle(K)
+      await runSetup(K)
+      measureKey(K)
+      new win.ResizeObserver(() => measureKey(K)).observe(doc.body.firstElementChild || doc.body)
+      doc.addEventListener('click', (e) => {
+        if (K.inSetup || e.altKey) return
+        const F = frames.get(def.id)
+        const hit = F && edgesFrom(F).find((ed) => { const t = resolveTrigger(doc, ed.trigger); return t && (t === e.target || t.contains(e.target)) })
+        if (!hit) return
+        e.preventDefault(); e.stopImmediatePropagation()
+        switchTab('flow'); select(F, false); focusFrame(F, false); follow(F, hit)
+      }, true)
+      if (++loaded === keys.length) renderTokens()
+    }, { once: true })
+    ifr.src = frameUrl(def)
+    body.appendChild(ifr)
+    item.appendChild(body)
+    item.querySelector('b').onclick = () => copy(def.id)
+    item.querySelector('button').onclick = () => { const F = frames.get(def.id); switchTab('flow'); select(F, false); focusFrame(F) }
+    grid.appendChild(item)
+    keyFrames.push(K)
+  }
+  if (!keys.length) setTimeout(renderTokensFromFlow, 0)
+}
+function measureKey(K) {
+  const doc = K.iframe.contentDocument
+  if (!doc || !doc.body) return
+  K.body.style.height = MIN_H + 'px'
+  K.body.style.height = Math.max(MIN_H, doc.documentElement.scrollHeight, doc.body.scrollHeight) + 'px'
+}
+async function renderTokensFromFlow() {
+  // no key frames: borrow the first flow frame once it has loaded
+  const F = frames.values().next().value
+  if (!F) return
+  await (F.ready || sleep(1500))
+  if (F.iframe && F.mode === 'live') renderTokens([F.iframe.contentDocument])
+}
+
+function renderTokens(docs) {
+  docs = docs || keyFrames.map((K) => K.iframe.contentDocument).filter(Boolean)
+  const box = $('#tokens')
+  if (!docs.length) { box.innerHTML = '<h2>Tokens</h2><p>No frame loaded.</p>'; return }
+  const doc = docs[0]
+  const names = new Set()
+  const dark = new Map()   // name -> value declared under prefers-color-scheme: dark
+  const walk = (rules, isDark) => {
+    for (const r of rules) {
+      if (r.cssRules && !r.selectorText) { walk(r.cssRules, isDark || /prefers-color-scheme:\s*dark/.test(r.conditionText || (r.media && r.media.mediaText) || '')); continue }
+      if (r.selectorText && /(^|,)\s*(:root|html)\s*(,|$)/.test(r.selectorText)) {
+        for (const p of r.style) if (p.startsWith('--')) { names.add(p); if (isDark) dark.set(p, r.style.getPropertyValue(p).trim()) }
+      }
+    }
+  }
+  const light = new Map()
+  const walkLight = (rules) => {
+    for (const r of rules) {
+      if (r.cssRules && !r.selectorText) { if (!/prefers-color-scheme:\s*dark/.test(r.conditionText || (r.media && r.media.mediaText) || '')) walkLight(r.cssRules); continue }
+      if (r.selectorText && /(^|,)\s*(:root|html)\s*(,|$)/.test(r.selectorText)) for (const p of r.style) if (p.startsWith('--')) light.set(p, r.style.getPropertyValue(p).trim())
+    }
+  }
+  for (const s of doc.styleSheets) { try { walkLight(s.cssRules) } catch { /* cross-origin sheet */ } }
+  for (const s of doc.styleSheets) { try { walk(s.cssRules, false) } catch { /* cross-origin sheet */ } }
+  const cs = doc.defaultView.getComputedStyle(doc.documentElement)
+  const colors = [], radii = [], lengths = [], fonts = [], other = []
+  for (const n of names) {
+    const v = cs.getPropertyValue(n).trim()
+    if (!v) continue
+    if (/font/i.test(n)) fonts.push([n, v])
+    else if (/^-?[\d.]+(px|rem|em|%|vh|vw)$/.test(v)) (/radius|rounded/i.test(n) ? radii : lengths).push([n, v])
+    else if (doc.defaultView.CSS.supports('color', v) && !/^[\d.]+$/.test(v)) colors.push([n, v])
+    else other.push([n, v])
+  }
+  let html = ''
+  if (colors.length) {
+    const hasDark = colors.some(([n]) => dark.has(n))
+    html += `<h2>Colors${hasDark ? ' · light / dark' : ''}</h2><div class="tok-row">` + colors.map(([n, v]) => {
+      const l = light.get(n) || v, d = dark.get(n)
+      const sw = d && hasDark
+        ? `<div class="sw" style="background:linear-gradient(90deg, ${esc(l)} 50%, ${esc(d)} 50%)"></div>`
+        : `<div class="sw" style="background:${esc(l)}"></div>`
+      return `<div class="tok">${sw}<span class="nm">${esc(n)}</span><span class="val">${esc(l)}${d && hasDark ? ' / ' + esc(d) : ''}</span></div>`
+    }).join('') + '</div>'
+  } else {
+    // no tokens: show the colors actually in use
+    const count = new Map()
+    for (const d of docs) for (const e of d.body.querySelectorAll('*')) {
+      const s = d.defaultView.getComputedStyle(e)
+      for (const p of ['color', 'backgroundColor', 'borderTopColor']) {
+        const v = s[p]
+        if (v && v !== 'rgba(0, 0, 0, 0)' && v !== 'transparent') count.set(v, (count.get(v) || 0) + 1)
+      }
+    }
+    const top = [...count].sort((a, b) => b[1] - a[1]).slice(0, 16)
+    html += '<h2>Colors in use (no CSS variables found)</h2><div class="tok-row">' + top.map(([v, c]) =>
+      `<div class="tok"><div class="sw" style="background:${esc(v)}"></div><span class="val">${esc(v)}</span><span class="val">${c}×</span></div>`).join('') + '</div>'
+  }
+  if (radii.length) html += '<h2>Radii</h2><div class="tok-row">' + radii.map(([n, v]) =>
+    `<div class="tok"><div class="rad" style="border-radius:${esc(v)}"></div><span class="nm">${esc(n)}</span><span class="val">${esc(v)}</span></div>`).join('') + '</div>'
+  if (lengths.length) html += '<h2>Sizes &amp; spacing</h2><div class="tok-row">' + lengths.map(([n, v]) =>
+    `<div class="tok"><div class="len" style="width:${esc(v)};max-width:220px"></div><span class="nm">${esc(n)}</span><span class="val">${esc(v)}</span></div>`).join('') + '</div>'
+  // typography in use, sampled from the frames
+  const seen = new Map()
+  for (const d of docs) for (const sel of ['h1', 'h2', 'h3', 'p', 'label', 'button', 'a', 'small', 'li', 'input']) {
+    const e = d.body.querySelector(sel)
+    if (!e) continue
+    const s = d.defaultView.getComputedStyle(e)
+    const spec = `${s.fontSize} / ${s.lineHeight} · ${s.fontWeight}`
+    const k = sel + spec
+    if (!seen.has(sel)) seen.set(sel, { sel, spec, family: s.fontFamily, size: s.fontSize, weight: s.fontWeight, ls: s.letterSpacing, text: (e.textContent || e.value || e.placeholder || 'Aa').trim().slice(0, 48) || 'Aa', k })
+  }
+  if (seen.size) {
+    html += '<h2>Type in use</h2>' + [...seen.values()].map((t) =>
+      `<div class="type-row"><span class="tag">${esc(t.sel)}</span><span style="font-family:${esc(t.family)};font-size:${esc(t.size)};font-weight:${esc(t.weight)};letter-spacing:${esc(t.ls)}">${esc(t.text)}</span><span class="spec">${esc(t.spec)}</span></div>`).join('')
+    html += `<div class="type-row"><span class="tag">family</span><span class="spec" style="margin-left:0">${esc(cs.fontFamily)}</span></div>`
+  }
+  if (fonts.length || other.length) html += '<h2>Other variables</h2><div class="tok-row">' + [...fonts, ...other].map(([n, v]) =>
+    `<div class="tok"><span class="nm">${esc(n)}</span><span class="val">${esc(v)}</span></div>`).join('') + '</div>'
+  box.innerHTML = html || '<h2>Tokens</h2><p>Nothing found.</p>'
+}
+
+/* ---------------- check & report ---------------- */
+async function checkAll() {
+  for (const F of frames.values()) if (!F.loadedOnce) { if (F.mode !== 'live') await setMode(F, 'live'); else await F.ready }
+  return reportOf([...frames.values()])
+}
+function reportOf(list) {
+  const known = new Set(frames.keys())
+  const badEdges = [...(flow.edges || []), ...(flow.globalEdges || [])].filter((e) => !known.has(e.to) || (e.from && !known.has(e.from)))
+    .map((e) => `${e.from || '(global)'} → ${e.to}`)
+  const rows = list.map((F) => ({ id: F.id, loaded: F.loadedOnce, errors: [...F.errors], missingTriggers: [...F.missing], unmapped: F.unmapped }))
+  const problems = rows.filter((r) => !r.loaded || r.errors.length || r.missingTriggers.length || r.unmapped)
+  return { version: VERSION, frames: rows.length, ok: !problems.length && !badEdges.length, problems, badEdges }
+}
+function showReport(rep) {
+  const box = $('#report')
+  if (!rep) { box.innerHTML = '<h3>Checking every frame…</h3>'; box.classList.add('on'); return }
+  box.innerHTML = `<h3>${rep.ok ? '<span class="good">All good</span>' : '<span class="bad">Problems found</span>'} · ${rep.frames} frames
+    <button class="tb" style="float:right" onclick="document.getElementById('report').classList.remove('on')">Close</button></h3>` +
+    (rep.badEdges.length ? `<div class="row bad">Edges to unknown frames: ${rep.badEdges.map(esc).join(', ')}</div>` : '') +
+    rep.problems.map((p) => `<div class="row"><b data-id="${esc(p.id)}">${esc(p.id)}</b>
+      ${!p.loaded ? '<div class="bad">did not load</div>' : ''}
+      ${p.errors.map((x) => `<div class="bad">${esc(x)}</div>`).join('')}
+      ${p.missingTriggers.map((x) => `<div class="bad">missing trigger: ${esc(x)}</div>`).join('')}
+      ${p.unmapped ? `<div>unmapped navigation → ${esc(p.unmapped.path)}</div>` : ''}</div>`).join('')
+  box.querySelectorAll('b[data-id]').forEach((b) => (b.onclick = () => { const F = frames.get(b.dataset.id); switchTab('flow'); select(F, false); focusFrame(F) }))
+  box.classList.add('on')
+}
+
+/* ---------------- misc ---------------- */
+function renderStatus() {
+  if (!flow) return
+  const all = [...frames.values()]
+  const live = all.filter((F) => F.mode === 'live').length
+  const done = all.filter((F) => F.loadedOnce).length
+  const errs = all.filter((F) => F.errors.length || F.missing.size).length
+  const unm = all.filter((F) => F.unmapped).length
+  $('#status').innerHTML = `<span>${all.length} frames · ${done < all.length ? `loading ${done}/${all.length}` : `${live} live`}</span>` +
+    (errs ? `<span class="warn" id="stErr">⚠ ${errs} with problems</span>` : '') +
+    (unm ? `<span class="warn" id="stUnm">${unm} unmapped</span>` : '')
+  const se = $('#stErr'); if (se) se.onclick = () => showReport(reportOf(all))
+  const su = $('#stUnm'); if (su) su.onclick = () => copy(all.filter((F) => F.unmapped).map((F) => `unmapped: ${F.unmapped.from} → ${F.unmapped.path}`).join('\n'))
+}
+let toastT
+function toast(msg) {
+  const t = $('#toast')
+  t.textContent = msg
+  t.classList.add('on')
+  clearTimeout(toastT)
+  toastT = setTimeout(() => t.classList.remove('on'), 1600)
+}
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); toast('Copied ' + (text.length > 60 ? text.slice(0, 57) + '…' : text)) }
+  catch { toast(text) }
+}
+
+/* For agents driving the board from a browser: window.__board.report() / await window.__board.checkAll(). */
+window.__board = {
+  version: VERSION,
+  get flow() { return flow },
+  frames,
+  checkAll,
+  report: () => reportOf([...frames.values()]),
+  selected: () => (selected ? selected.id : null),
+  focus: (id) => { const F = frames.get(id); if (F) { switchTab('flow'); select(F, false); return focusFrame(F) } },
+  unmapped: () => [...frames.values()].filter((F) => F.unmapped).map((F) => F.unmapped),
+}
+
+boot()
+</script>
+</body>
+</html>
